@@ -23,6 +23,7 @@ alias -- -='cd -'  # Go to previous directory
 alias fuck="rm -rf"
 # Copy current working directory to clipboard
 alias cwd="pwd | tr -d '\n' | pbcopy"
+alias bw=bwbio
 
 # Reload shell config
 if [[ -n "$ZSH_VERSION" ]]; then
@@ -93,7 +94,7 @@ c() {
 
 alias o="opencode"
 gemini() { _yolo --yolo gemini "$@"; }
-agy() { _yolo --yolo agy "$@"; }
+agy() { _yolo --dangerously-skip-permissions agy "$@"; }
 omp() { _yolo --auto-approve omp "$@"; }
 opencode() { _yolo --auto opencode "$@"; }
 
