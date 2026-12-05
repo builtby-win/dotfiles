@@ -1,0 +1,64 @@
+# Keychron B11 Pro: changes on top of baseline.json (a Keychron Launcher export).
+# Apply with: keychron-keymap diff   then   keychron-keymap apply --yes
+# Matrix layout / key names: see NAMED + layer-0 letters in the keychron-keymap script.
+
+# --- Thumbs: both big keys are Space on tap, layer 3 on hold (layer 3 = nav/spotlight layer) ---
+[[key]]
+layer = 0
+key = "RBIG"
+code = "LT(3, KC_SPC)"
+
+# Right Cmd sends *right* command so Karabiner can tap-for-Backspace on that key only.
+[[key]]
+layer = 0
+key = "RCMD"
+code = "KC_RGUI"
+
+# --- Layer 3: hold either Space ---
+# Spotlight (Cmd+Space) from the left big key too, so Space+Space works from either thumb order
+[[key]]
+layer = 3
+key = "LBIG"
+code = "LGUI(KC_SPC)"
+
+# Arrows on the home row
+[[key]]
+layer = 3
+key = "H"
+code = "KC_LEFT"
+[[key]]
+layer = 3
+key = "J"
+code = "KC_DOWN"
+[[key]]
+layer = 3
+key = "K"
+code = "KC_UP"
+[[key]]
+layer = 3
+key = "L"
+code = "KC_RGHT"
+
+# Paging / line ends above it
+[[key]]
+layer = 3
+key = "Y"
+code = "KC_HOME"
+[[key]]
+layer = 3
+key = "O"
+code = "KC_END"
+[[key]]
+layer = 3
+key = "U"
+code = "KC_PGDN"
+[[key]]
+layer = 3
+key = "I"
+code = "KC_PGUP"
+
+# Repeatable Backspace (Right Cmd tap can't auto-repeat)
+[[key]]
+layer = 3
+key = "SCLN"
+code = "KC_BSPC"

@@ -40,6 +40,7 @@ bb sync karabiner pull
 - `j+k` sends the herdr/tmux prefix (`Ctrl+B`) in terminals and arms Command for the next key elsewhere
 - Holding `j`, then pressing Space repeatedly, sends Backspace outside GUI Vim editors
 - Tapping Right Option arms Hyper for the next key; holding it holds Hyper
+- Keychron B11 Pro (USB `13364:1968`): the right-hand Command key taps Backspace and holds Command (firmware must send Right Command; see `keychron-keymap`)
 - Tapping a modifier arms it for the next key; holding it behaves normally
 - `Caps Lock` is Escape when tapped and Control when held; double-tap (within 300ms) opens Neru scroll mode (the first tap still sends Escape)
 - `Fn` exposes raw function keys and taps as Control

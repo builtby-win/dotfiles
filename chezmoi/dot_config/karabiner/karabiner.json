@@ -9,6 +9,46 @@
                 },
                 "rules": [
                     {
+                        "description": "Keychron B11 Pro: Right Command taps Backspace, holds Command",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "conditions": [
+                                    {
+                                        "type": "device_if",
+                                        "identifiers": [
+                                            {
+                                                "vendor_id": 13364,
+                                                "product_id": 1968
+                                            }
+                                        ]
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "right_command",
+                                    "modifiers": {
+                                        "optional": [
+                                            "any"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "right_command"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "key_code": "delete_or_backspace"
+                                    }
+                                ],
+                                "parameters": {
+                                    "basic.to_if_alone_timeout_milliseconds": 250
+                                }
+                            }
+                        ]
+                    },
+                    {
                         "description": "MacBook: F1-F7 raw, Fn/Ctrl = system shortcuts; F8-F12 media, Fn/Ctrl = raw F-keys",
                         "manipulators": [
                             {

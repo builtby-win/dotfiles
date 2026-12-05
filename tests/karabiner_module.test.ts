@@ -15,6 +15,20 @@ describe('Karabiner module wiring', () => {
   });
 
 
+  it('keeps the Keychron right-Command tap-for-Backspace rule first and device-scoped', () => {
+    const config = JSON.parse(readRepoFile('chezmoi/dot_config/karabiner/karabiner.json'));
+    const profile = config.profiles.find((p: { selected?: boolean }) => p.selected);
+    const rule = profile.complex_modifications.rules[0];
+    expect(rule.description).toContain('Keychron B11 Pro');
+    const m = rule.manipulators[0];
+    expect(m.from.key_code).toBe('right_command');
+    expect(m.to_if_alone[0].key_code).toBe('delete_or_backspace');
+    expect(m.conditions[0]).toEqual({
+      type: 'device_if',
+      identifiers: [{ vendor_id: 13364, product_id: 1968 }],
+    });
+  });
+
   it('supports both push and pull sync directions', () => {
     const script = readRepoFile('scripts/sync-karabiner.sh');
     expect(script).toContain('Usage: ./scripts/sync-karabiner.sh [push|pull]');
