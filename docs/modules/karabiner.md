@@ -39,9 +39,9 @@ bb sync karabiner pull
 - `d+f` opens Neru hints
 - `j+k` sends the herdr/tmux prefix (`Ctrl+B`) in terminals and arms Command for the next key elsewhere
 - Holding `j`, then pressing Space repeatedly, sends Backspace outside GUI Vim editors
-- Tapping Right Option arms Hyper for the next key; holding it holds Hyper
-- Keychron B11 Pro (USB `13364:1968`): the right-hand Command key taps Backspace and holds Command (firmware must send Right Command; see `keychron-keymap`)
-- Tapping a modifier arms it for the next key; holding it behaves normally
+- Holding Right Option sends Hyper; tapping it sends Right Option normally
+- Keychron B11 Pro Right Command is configured in the board keymap: Backspace on tap, Right Command on hold, in any connection mode.
+- Modifier taps no longer arm sticky modifiers; held modifiers work normally
 - `Caps Lock` is Escape when tapped and Control when held; double-tap (within 300ms) opens Neru scroll mode (the first tap still sends Escape)
 - `Fn` exposes raw function keys and taps as Control
 - Forward Delete becomes Escape
@@ -55,4 +55,4 @@ Microsoft Sculpt keyboards are detected by vendor/product ID:
 - Left Alt becomes Command
 - Left Windows becomes Option
 - Right Alt becomes Command
-- Menu becomes tap/hold Hyper
+- Menu sends Hyper when held and Escape when tapped

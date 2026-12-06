@@ -1852,7 +1852,7 @@
                         ]
                     },
                     {
-                        "description": "One-shot modifiers with Microsoft Sculpt layout parity",
+                        "description": "Modifier mappings with Microsoft Sculpt layout parity",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -1925,7 +1925,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_control": "toggle"
+                                            "left_control": "off"
                                         }
                                     }
                                 ]
@@ -2001,7 +2001,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_shift": "toggle"
+                                            "left_shift": "off"
                                         }
                                     }
                                 ]
@@ -2110,7 +2110,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_option": "toggle"
+                                            "left_option": "off"
                                         }
                                     }
                                 ]
@@ -2186,7 +2186,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_command": "toggle"
+                                            "right_command": "off"
                                         }
                                     }
                                 ]
@@ -2262,7 +2262,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_command": "toggle"
+                                            "right_command": "off"
                                         }
                                     }
                                 ]
@@ -2338,7 +2338,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_control": "toggle"
+                                            "right_control": "off"
                                         }
                                     }
                                 ]
@@ -2414,7 +2414,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_shift": "toggle"
+                                            "left_shift": "off"
                                         }
                                     }
                                 ]
@@ -2490,7 +2490,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_control": "toggle"
+                                            "left_control": "off"
                                         }
                                     }
                                 ]
@@ -2566,7 +2566,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_shift": "toggle"
+                                            "left_shift": "off"
                                         }
                                     }
                                 ]
@@ -2642,7 +2642,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_option": "toggle"
+                                            "left_option": "off"
                                         }
                                     }
                                 ]
@@ -2718,7 +2718,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "left_command": "toggle"
+                                            "left_command": "off"
                                         }
                                     }
                                 ]
@@ -2794,7 +2794,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_command": "toggle"
+                                            "right_command": "off"
                                         }
                                     }
                                 ]
@@ -2870,7 +2870,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_control": "toggle"
+                                            "right_control": "off"
                                         }
                                     }
                                 ]
@@ -2946,7 +2946,7 @@
                                 "to_if_alone": [
                                     {
                                         "sticky_modifier": {
-                                            "right_shift": "toggle"
+                                            "right_shift": "off"
                                         }
                                     }
                                 ]
@@ -2954,7 +2954,7 @@
                         ]
                     },
                     {
-                        "description": "Right Option and Sculpt Menu: tap for next-key Hyper, hold for Hyper",
+                        "description": "Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -3038,24 +3038,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "left_command": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
+                                        "key_code": "right_option"
                                     }
                                 ]
                             },
@@ -3141,24 +3124,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "left_command": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
+                                        "key_code": "escape"
                                     }
                                 ]
                             }

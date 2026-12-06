@@ -64,8 +64,19 @@ describe('Karabiner module wiring', () => {
     expect(descriptions).toContain('Neru chords: fj terminal grid / app hints, dk scroll, df hints, jl recursive_grid');
     expect(descriptions).toContain('jk chord: window leader (Hyper+F13, handled by Hammerspoon leader module)');
     expect(descriptions).not.toContain('Hold j then Space for repeating Backspace outside GUI Vim editors');
-    expect(descriptions).toContain('One-shot modifiers with Microsoft Sculpt layout parity');
-    expect(descriptions).toContain('Right Option and Sculpt Menu: tap for next-key Hyper, hold for Hyper');
+    expect(descriptions).toContain('Modifier mappings with Microsoft Sculpt layout parity');
+    const modifiersRule = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Modifier mappings with Microsoft Sculpt layout parity',
+    );
+    expect(JSON.stringify(modifiersRule)).not.toContain('"toggle"');
+    expect(descriptions).toContain('Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper');
+    const hyperRule = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper',
+    );
+    expect(hyperRule.manipulators[1].to_if_alone).toEqual([{ key_code: 'right_option' }]);
+    expect(hyperRule.manipulators[3].to_if_alone).toEqual([{ key_code: 'escape' }]);
 
     const jkRule = rules.find(
       (rule: { description: string }) => rule.description === 'jk chord: window leader (Hyper+F13, handled by Hammerspoon leader module)',
