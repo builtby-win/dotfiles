@@ -61,7 +61,17 @@ describe('Karabiner module wiring', () => {
     const rules = config.profiles[0].complex_modifications.rules;
     const descriptions = rules.map((rule: { description: string }) => rule.description);
 
-    expect(descriptions).toContain('Neru chords: fj terminal grid / app hints, dk scroll, df hints, jl recursive_grid');
+    expect(descriptions).toContain('Neru chords: fj terminal grid / app hints, df hints');
+    const neruChords = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Neru chords: fj terminal grid / app hints, df hints',
+    );
+    const chordPairs = neruChords.manipulators.map(
+      (manipulator: { from: { simultaneous: Array<{ key_code: string }> } }) =>
+        manipulator.from.simultaneous.map((key) => key.key_code).sort().join(''),
+    );
+    expect(chordPairs).not.toContain('dk');
+    expect(chordPairs).not.toContain('jl');
     expect(descriptions).toContain('jk chord: window leader (Hyper+F13, handled by Hammerspoon leader module)');
     expect(descriptions).not.toContain('Hold j then Space for repeating Backspace outside GUI Vim editors');
     expect(descriptions).toContain('Modifier mappings with Microsoft Sculpt layout parity');

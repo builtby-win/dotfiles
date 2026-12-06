@@ -33,10 +33,8 @@ bb sync karabiner pull
 
 ## Key mappings
 
-- `f+j` opens the Neru pointer grid
-- `j+l` opens the Neru recursive grid
-- `d+k` opens Neru scroll mode
-- `d+f` opens Neru hints
+- `f+j` opens the Neru pointer grid; `d+f` opens Neru hints
+- `Caps Lock` double-tap (within 300ms) opens Neru scroll mode; Right Option (Hyper)+`S` is the other Scroll entry
 - `j+k` sends the herdr/tmux prefix (`Ctrl+B`) in terminals and arms Command for the next key elsewhere
 - Holding `j`, then pressing Space repeatedly, sends Backspace outside GUI Vim editors
 - Holding Right Option sends Hyper; tapping it sends Right Option normally
