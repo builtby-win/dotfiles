@@ -13,15 +13,26 @@ Apply: pick "Omarchy" in `bb setup`, or run `scripts/apply-chezmoi.sh ~/.config/
 
 `idle.screensaver` and `idle.lock` are seconds of idle time; `0` disables the action. Both are `0` here, so the screen never auto-locks. Manual lock (`omarchy system lock`) still works.
 
+## Window layout (carousel)
+
+`linux/hypr/carousel.lua` (installed by `scripts/setup-linux-desktop.sh`, not chezmoi) switches Hyprland from dwindle tiling to the scrolling layout. Each app is its own column, 85% wide and centered, so the neighbors show as slivers at the edges. Zoom (`Cmd+Ctrl+F`, `jk z`) is unchanged.
+
+| Key | Action |
+| --- | --- |
+| `jk h` / `jk l`; `Cmd+Shift+Tab` / `Cmd+Tab` | previous / next app |
+| `Cmd+Opt+L`, `jk s` | toggle the workspace between carousel and side-by-side (all columns share the screen; new and closed windows re-fit) |
+| `jk d` | switch the workspace to side-by-side and open a terminal beside the focused window (two apps = 50% each) |
+| `jk c` | cycle the focused column through 1/3, 1/2, 2/3, 85%, full width |
+
+Cards are 85% wide with 162px above and below (7.5% of a 4K screen's height), matching the lone-window margin in `~/.config/hypr/looknfeel.lua`. Change `CAROUSEL_WIDTH` and `VERTICAL_PADDING` in `carousel.lua` to move them; the padding is in pixels, so scale it on a smaller screen.
+
 ## Games
 
-`linux/hypr/games.lua` (installed by `scripts/setup-linux-desktop.sh`, not chezmoi) sends every `steam_app_default` window (MapleStory and the Nexon launcher) to `GAMING_WORKSPACE` (2) and keeps it tiled. Omarchy's Steam rule floats these windows, and a floating MapleStory misplaces the cursor. The rule only applies when a window opens, so restart an already-floating game to pick it up.
+`linux/hypr/games.lua` (installed by `scripts/setup-linux-desktop.sh`, not chezmoi) sends every `steam_app_default` window (MapleStory and the Nexon launcher) to `GAMING_WORKSPACE` (2) and centers it. They float, as Omarchy's Steam rule already makes them. The rule only applies when a window opens, so restart an already-open game to pick it up. Cmd+Tab (hyprshell, `~/.config/hyprshell/config.toml`) stays in window mode (`switch_workspaces = false`).
 
-As soon as the window titled `MapleStory` appears it is made fullscreen (default fullscreen, not the scrolling layout's own), so it sits at `0,0` at monitor size and its in-game cursor matches the pointer. The launcher stays a normal tiled window. Leave fullscreen with `Cmd+Ctrl+F`. Cmd+Tab (hyprshell, `~/.config/hyprshell/config.toml`) stays in window mode (`switch_workspaces = false`).
+Both game windows also get `focus_on_activate = false`, so Wine's own activation requests cannot pull focus. The game still takes focus from a click, Cmd+Tab, or a workspace switch.
 
-Both game windows also get `no_follow_mouse` and `focus_on_activate = false`. The fullscreen game covers the monitor, so after Cmd+Tab to another window on workspace 2 the pointer is still over MapleStory and `follow_mouse` would hand focus straight back on the first mouse move; Wine's own activation requests are ignored for the same reason. The game still takes focus from a click, Cmd+Tab, or a workspace switch.
-
-Both game windows also get `confine_pointer`, which confines the cursor to the focused window the way a pointer-locking app would; Wine under XWayland does not request that itself. The pointer cannot reach the bar or dock while a game has focus, and Cmd+Tab or a workspace switch releases it.
+MapleStory itself must be in Windowed mode: `soScreenMode = 0` under `HKCU\Software\Wizet\MapleStoryClassic` in the Heroic prefix (`~/Games/Heroic/Prefixes/Maplestory/pfx`), or the screen-mode option in the game. In its fullscreen mode (`1`) the game scales the mouse by the monitor size rather than its window, so in any window smaller than the monitor the cursor drifts and the bottom and right of the game cannot be reached. This lives in the Wine prefix, not in the repo.
 
 ## Keeping the repo in sync
 

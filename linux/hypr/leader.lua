@@ -11,10 +11,11 @@
 -- sends Ctrl+B); jk jk then cancels that prefix and opens this leader.
 --
 --   h j k l / arrows   focus window         shift+h/j/k/l   swap window
---   d / shift+d        new terminal right / below
+--   d / shift+d        new terminal right / below (scrolling: next column)
 --   t or return        new terminal         x or w          close window
 --   z                  maximize (zoom)      f               toggle floating
---   s                  toggle split         space           launcher
+--   s                  carousel <-> side-by-side   c  cycle column width
+--   space              launcher
 --   1..9, 0            workspace            shift+1..9      move window there
 --   q / e, [ / ]       previous / next workspace   tab      former workspace
 --   shift+r            resize mode (hjkl, esc to leave)
@@ -83,11 +84,24 @@ local function in_multiplexer()
 end
 
 -- Dwindle splits the focused window on the next open: preselect the side, then
--- open a terminal in the focused terminal's directory.
+-- open a terminal in the focused terminal's directory. The scrolling layout
+-- (hypr/carousel.lua) has no preselect: "right" opens the terminal as the next
+-- column with the focused one and it at 50% each; other apps stay scrolled off.
 local function split(side)
   return function()
-    hl.dispatch(hl.dsp.layout("preselect " .. side))
-    hl.dispatch(hl.dsp.exec_cmd("omarchy-launch-terminal"))
+    local window = hl.get_active_window()
+    local layout = window and window.workspace and window.workspace.tiled_layout
+    local function launch()
+      hl.dispatch(hl.dsp.exec_cmd("omarchy-launch-terminal"))
+    end
+    if layout == "dwindle" then
+      hl.dispatch(hl.dsp.layout("preselect " .. side))
+      launch()
+    elseif layout == "scrolling" and side == "r" then
+      require("hypr.carousel").open_beside(launch)
+    else
+      launch()
+    end
   end
 end
 
@@ -176,7 +190,8 @@ hl.define_submap("leader", function()
   bind("w", hl.dsp.window.close())
   bind("z", hl.dsp.window.fullscreen({ mode = "maximized" }))
   bind("f", hl.dsp.window.float({ action = "toggle" }))
-  bind("s", hl.dsp.layout("togglesplit"))
+  bind("s", require("hypr.carousel").toggle)
+  bind("c", hl.dsp.layout("colresize +conf"))
   bind("space", hl.dsp.exec_cmd("vicinae toggle"))
 
   for workspace = 1, 10 do
