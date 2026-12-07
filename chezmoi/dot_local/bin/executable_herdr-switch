@@ -25,7 +25,9 @@ ask_value() {
 # off-screen but searchable in deep mode.
 popup_cols=${HERDR_SWITCH_COLS:-$(tput cols 2>/dev/null || echo 0)}
 # Debug: log the real popup width so we can tune the narrow layout cutoff.
-echo "$(date +%s) cols=$popup_cols term=${TERM:-?}" >> "${XDG_STATE_HOME:-$HOME/.local/state}/herdr-switch/cols.log"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-switch"
+mkdir -p "$state_dir" 2>/dev/null || true
+echo "$(date +%s) cols=$popup_cols term=${TERM:-?}" >> "$state_dir/cols.log" 2>/dev/null || true
 export HERDR_SWITCH_COLS="$popup_cols"
 
 # ponytail: query Herdr once and parallelize branch reads.

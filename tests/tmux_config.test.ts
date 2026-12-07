@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readSetupSource } from './helpers/setup-source';
 import { readFileSync } from "fs";
+import { execFileSync } from "child_process";
 import { join } from "path";
 import { generateTmuxEntrypoint, normalizeTmuxEntrypoint } from "../lib/tmux-config";
 
@@ -43,6 +44,14 @@ describe("tmux profile split", () => {
   it("adds a rebalance binding and command palette entry", () => {
     expect(basicConf).toContain("bind b select-layout -E");
     expect(basicConf).toContain("[Panes] ::: Rebalance Panes ::: Leader + b ::: tmux select-layout -E");
+  });
+
+  it("mirrors herdr session and tab lifecycle keys", () => {
+    expect(basicConf).toContain('bind N run-shell "$HOME/.local/bin/tmux-smart --root #{q:pane_current_path} --new"');
+    expect(basicConf).toContain("bind '[' switch-client -p");
+    expect(basicConf).toContain("bind ']' switch-client -n");
+    expect(basicConf).toContain("bind W confirm-before");
+    expect(basicConf).toContain("bind X confirm-before");
   });
 
   it("opens the sesh picker with mobile-friendly popup space", () => {
@@ -125,6 +134,16 @@ describe("tmux profile split", () => {
     expect(coreConf).not.toContain("\uE0B6");
     expect(coreConf).not.toContain("\uE0B4");
     expect(coreConf).not.toContain("set -g status-position bottom");
+  });
+
+  it("labels the session from the active pane cwd and running agent", () => {
+    const script = join(process.cwd(), "chezmoi", "dot_config", "tmux", "executable_session-label.sh");
+    const run = (...args: string[]) =>
+      execFileSync("sh", [script, ...args], { encoding: "utf-8", env: { ...process.env, HOME: process.cwd() } }).trim();
+    // HOME has no installed window-name.sh, so the session name is the fallback.
+    expect(run("/tmp", "zsh", "work")).toBe("work");
+    expect(run("/tmp", "omp", "work")).toBe("work · omp");
+    expect(coreConf).toContain("session-label.sh");
   });
 
   it("dims inactive panes and labels the active pane", () => {

@@ -53,7 +53,16 @@ Version notes:
 | `Leader+Space` | Session picker (sesh) |
 | `Leader+Tab` | Toggle last session |
 | `Leader+T` | Jump to last sesh session |
+| `Leader+N` | New session at the current pane's repo/dir (same as herdr new workspace) |
+| `Leader+g` | Session picker (same as `Leader+Space`, matches herdr) |
+| `Leader+[` / `Leader+]` (or `Leader+Up` / `Leader+Down`) | Previous / next session |
+| `Leader+W` | Kill session (confirms) |
 | `Alt+(` / `Alt+)` | Previous / next session |
+
+The status-left label follows the active pane's cwd (git-aware, same naming as
+window tabs) and appends the running agent (`omp`, `claude`, `codex`, ...), e.g.
+`dotfiles · omp`. It is display only: real session names are unchanged, so sesh,
+resurrect and `tmux-smart` keep matching by name/path. It refreshes every 5s.
 
 Bare tmux launches now normalize to one project root: if you're inside a git repo,
 new sessions use the repo root as their main cwd. If you launch tmux from outside
@@ -108,6 +117,7 @@ bb update
 | --- | --- |
 | `Leader+t` | New window |
 | `Alt+c` | New window (no prefix) |
+| `Leader+X` | Close window (confirms) |
 | `Leader+w` | Close window |
 | `Leader+q` / `Leader+e` | Previous / next window |
 | `Alt+1-9` | Jump to window |
@@ -124,6 +134,7 @@ bb update
 | `Leader+x` | Close pane |
 | `Alt+\` | Split vertical (no prefix) |
 | `Alt+-` | Split horizontal (no prefix) |
+| `Leader+Alt+g` | Lazygit popup in the pane's directory |
 
 ## Copy and search
 
