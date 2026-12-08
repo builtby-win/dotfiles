@@ -1801,82 +1801,6 @@
                                     }
                                 ],
                                 "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_unless",
-                                        "bundle_identifiers": [
-                                            "^com\\.carriez\\.rustdesk$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "off"
-                                        }
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.nexon\\.maplestoryna_classic_exe$",
-                                            "^com\\.nexon\\.maplestoryna_exe$",
-                                            "^com\\.nexon\\.plug\\.",
-                                            "^com\\.nexon\\.maplestory\\.na\\.v1$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
                                     "key_code": "left_shift",
                                     "modifiers": {
                                         "optional": [
@@ -2340,42 +2264,6 @@
                                         "sticky_modifier": {
                                             "left_shift": "off"
                                         }
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_unless",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.nexon\\.maplestoryna_classic_exe$",
-                                            "^com\\.nexon\\.maplestoryna_exe$",
-                                            "^com\\.nexon\\.plug\\.",
-                                            "^com\\.nexon\\.maplestory\\.na\\.v1$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
                                     }
                                 ]
                             },
