@@ -33,15 +33,14 @@ bb sync karabiner pull
 
 ## Key mappings
 
-- `f+j` opens the Neru pointer grid
-- `j+l` opens the Neru recursive grid
-- `d+k` opens Neru scroll mode
-- `d+f` opens Neru hints
+- `f+j` opens the Neru pointer grid; `d+f` opens Neru hints
+- `Right Option (Hyper)+Space` enters Scroll mode: `j/k` scroll, `f` opens hints, and `s` starts scrolling from Hints (reserved, not a hint label). `r` opens Recursive Grid for cursor positioning; `s` returns from Recursive Grid to Scroll; Escape exits
 - `j+k` sends the herdr/tmux prefix (`Ctrl+B`) in terminals and arms Command for the next key elsewhere
 - Holding `j`, then pressing Space repeatedly, sends Backspace outside GUI Vim editors
-- Tapping Right Option arms Hyper for the next key; holding it holds Hyper
-- Tapping a modifier arms it for the next key; holding it behaves normally
-- `Caps Lock` is Escape when tapped and Control when held; double-tap (within 300ms) opens Neru scroll mode (the first tap still sends Escape)
+- Holding Right Option sends Hyper; tapping it sends Right Option normally
+- Right Command taps Backspace and holds Command on every keyboard (no sticky); the Keychron B11 Pro does the same in its board keymap
+- Modifier taps no longer arm sticky modifiers; held modifiers work normally
+- `Caps Lock` remains Escape when tapped and Control when held; double-tap within 300ms also enters Scroll (the first tap still sends Escape)
 - `Fn` exposes raw function keys and taps as Control
 - Forward Delete becomes Escape
 - Double semicolon (`;;`) opens AltTab
@@ -54,4 +53,4 @@ Microsoft Sculpt keyboards are detected by vendor/product ID:
 - Left Alt becomes Command
 - Left Windows becomes Option
 - Right Alt becomes Command
-- Menu becomes tap/hold Hyper
+- Menu sends Hyper when held and Escape when tapped

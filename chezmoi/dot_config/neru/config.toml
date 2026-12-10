@@ -16,7 +16,7 @@ should_exit_after_passthrough = false
 # Same for recursive grid (action fires when the selection bottoms out; Space still clicks early).
 "Cmd+Ctrl+Alt+Shift+E" = "recursive_grid --action right_click"
 "Cmd+Ctrl+Alt+Shift+C" = "recursive_grid --action left_click,left_click"
-"Cmd+Ctrl+Alt+Shift+Space" = "__disabled__"
+"Cmd+Ctrl+Alt+Shift+Space" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]
 "Cmd+Ctrl+Alt+Shift+j" = "recursive_grid --cursor-selection-mode follow"
 "Cmd+Ctrl+Alt+Shift+n" = "recursive_grid --cursor-selection-mode follow"
 "Cmd+;" = "grid --cursor-selection-mode follow"
@@ -37,7 +37,7 @@ on_accent_alt = "#081022"
 text = "#E8EEFF"
 
 [hints]
-hint_characters = "asdfghjkl"
+hint_characters = "adfghjkl"
 parallel_threshold = 20
 detect_mission_control = false
 
@@ -49,8 +49,9 @@ detect_mission_control = false
 "Ctrl+l" = "action scroll_right"
 "Ctrl+d" = "action page_down"
 "Ctrl+u" = "action page_up"
+"s" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]
 # Every path that ends in `idle` also resets the Karabiner mode so the
-# fj/dk/jl/df chord doesn't leave normal remaps disabled. Neru has no
+# fj/df chords don't leave normal remaps disabled. Neru has no
 # global on-idle hook, so we have to do this per binding.
 "Escape" = ["exec ~/.local/bin/karabiner-layer off", "idle"]
 "Backspace" = "action backspace"

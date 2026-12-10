@@ -15,6 +15,17 @@ describe('Karabiner module wiring', () => {
   });
 
 
+  it('configures Keychron Right Command tap/hold in the board keymap, not Karabiner', () => {
+    const config = JSON.parse(readRepoFile('chezmoi/dot_config/karabiner/karabiner.json'));
+    const profile = config.profiles.find((p: { selected?: boolean }) => p.selected);
+    expect(profile.complex_modifications.rules.some(
+      (rule: { description: string }) => rule.description.includes('Keychron B11 Pro'),
+    )).toBe(false);
+
+    const overrides = readRepoFile('chezmoi/dot_config/keychron/b11pro/overrides.toml');
+    expect(overrides).toContain('key = "RCMD"\ncode = "RGUI_T(KC_BSPC)"');
+  });
+
   it('supports both push and pull sync directions', () => {
     const script = readRepoFile('scripts/sync-karabiner.sh');
     expect(script).toContain('Usage: ./scripts/sync-karabiner.sh [push|pull]');
@@ -47,11 +58,32 @@ describe('Karabiner module wiring', () => {
     const rules = config.profiles[0].complex_modifications.rules;
     const descriptions = rules.map((rule: { description: string }) => rule.description);
 
-    expect(descriptions).toContain('Neru chords: fj terminal grid / app hints, dk scroll, df hints, jl recursive_grid');
+    expect(descriptions).toContain('Neru chords: fj terminal grid / app hints, df hints');
+    const neruChords = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Neru chords: fj terminal grid / app hints, df hints',
+    );
+    const chordPairs = neruChords.manipulators.map(
+      (manipulator: { from: { simultaneous: Array<{ key_code: string }> } }) =>
+        manipulator.from.simultaneous.map((key) => key.key_code).sort().join(''),
+    );
+    expect(chordPairs).not.toContain('dk');
+    expect(chordPairs).not.toContain('jl');
     expect(descriptions).toContain('jk chord: window leader (Hyper+F13, handled by Hammerspoon leader module)');
     expect(descriptions).not.toContain('Hold j then Space for repeating Backspace outside GUI Vim editors');
-    expect(descriptions).toContain('One-shot modifiers with Microsoft Sculpt layout parity');
-    expect(descriptions).toContain('Right Option and Sculpt Menu: tap for next-key Hyper, hold for Hyper');
+    expect(descriptions).toContain('Modifier mappings with Microsoft Sculpt layout parity');
+    const modifiersRule = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Modifier mappings with Microsoft Sculpt layout parity',
+    );
+    expect(JSON.stringify(modifiersRule)).not.toContain('"toggle"');
+    expect(descriptions).toContain('Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper');
+    const hyperRule = rules.find(
+      (rule: { description: string }) =>
+        rule.description === 'Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper',
+    );
+    expect(hyperRule.manipulators[1].to_if_alone).toEqual([{ key_code: 'right_option' }]);
+    expect(hyperRule.manipulators[3].to_if_alone).toEqual([{ key_code: 'escape' }]);
 
     const jkRule = rules.find(
       (rule: { description: string }) => rule.description === 'jk chord: window leader (Hyper+F13, handled by Hammerspoon leader module)',
@@ -130,8 +162,12 @@ describe('Karabiner module wiring', () => {
     const config = JSON.parse(readRepoFile('chezmoi/dot_config/karabiner/karabiner.json'));
     const rules = config.profiles[0].complex_modifications.rules;
 
-    expect(helper).toContain('karabiner_cli');
+    expect(helper).toContain('/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli');
     expect(helper).toContain('--set-variables');
+    expect(neru).toContain('"Cmd+Ctrl+Alt+Shift+Space" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
+    expect(neru).toContain('hint_characters = "adfghjkl"');
+    const hintsHotkeys = neru.split('[hints.hotkeys]')[1]?.split('\n[')[0] ?? '';
+    expect(hintsHotkeys).toContain('"s" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
     expect(neru).toContain('~/.local/bin/karabiner-layer scroll');
     expect(neru).toContain('~/.local/bin/karabiner-layer nudge');
     expect(neru).toContain('~/.local/bin/karabiner-layer off');

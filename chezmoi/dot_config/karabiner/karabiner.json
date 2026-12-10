@@ -1236,7 +1236,7 @@
                         ]
                     },
                     {
-                        "description": "Neru chords: fj terminal grid / app hints, dk scroll, df hints, jl recursive_grid",
+                        "description": "Neru chords: fj terminal grid / app hints, df hints",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -1350,44 +1350,6 @@
                                             "key_code": "d"
                                         },
                                         {
-                                            "key_code": "k"
-                                        }
-                                    ],
-                                    "simultaneous_options": {
-                                        "detect_key_down_uninterruptedly": false,
-                                        "key_down_order": "insensitive",
-                                        "key_up_order": "insensitive",
-                                        "key_up_when": "any"
-                                    },
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "s",
-                                        "modifiers": [
-                                            "left_command",
-                                            "left_control",
-                                            "left_option",
-                                            "left_shift"
-                                        ]
-                                    }
-                                ],
-                                "parameters": {
-                                    "basic.simultaneous_threshold_milliseconds": 75
-                                }
-                            },
-                            {
-                                "type": "basic",
-                                "from": {
-                                    "simultaneous": [
-                                        {
-                                            "key_code": "d"
-                                        },
-                                        {
                                             "key_code": "f"
                                         }
                                     ],
@@ -1406,44 +1368,6 @@
                                 "to": [
                                     {
                                         "key_code": "i",
-                                        "modifiers": [
-                                            "left_command",
-                                            "left_control",
-                                            "left_option",
-                                            "left_shift"
-                                        ]
-                                    }
-                                ],
-                                "parameters": {
-                                    "basic.simultaneous_threshold_milliseconds": 75
-                                }
-                            },
-                            {
-                                "type": "basic",
-                                "from": {
-                                    "simultaneous": [
-                                        {
-                                            "key_code": "j"
-                                        },
-                                        {
-                                            "key_code": "l"
-                                        }
-                                    ],
-                                    "simultaneous_options": {
-                                        "detect_key_down_uninterruptedly": false,
-                                        "key_down_order": "insensitive",
-                                        "key_up_order": "insensitive",
-                                        "key_up_when": "any"
-                                    },
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "j",
                                         "modifiers": [
                                             "left_command",
                                             "left_control",
@@ -1812,7 +1736,7 @@
                         ]
                     },
                     {
-                        "description": "One-shot modifiers with Microsoft Sculpt layout parity",
+                        "description": "Modifier mappings with Microsoft Sculpt layout parity",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -1837,82 +1761,6 @@
                                     }
                                 ],
                                 "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_unless",
-                                        "bundle_identifiers": [
-                                            "^com\\.carriez\\.rustdesk$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.nexon\\.maplestoryna_classic_exe$",
-                                            "^com\\.nexon\\.maplestoryna_exe$",
-                                            "^com\\.nexon\\.plug\\.",
-                                            "^com\\.nexon\\.maplestory\\.na\\.v1$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
                                     "key_code": "left_shift",
                                     "modifiers": {
                                         "optional": [
@@ -1956,13 +1804,6 @@
                                 "to": [
                                     {
                                         "key_code": "left_shift"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
                                     }
                                 ]
                             },
@@ -2065,13 +1906,6 @@
                                 "to": [
                                     {
                                         "key_code": "left_option"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
                                     }
                                 ]
                             },
@@ -2142,13 +1976,6 @@
                                     {
                                         "key_code": "right_command"
                                     }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "right_command": "toggle"
-                                        }
-                                    }
                                 ]
                             },
                             {
@@ -2221,9 +2048,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "right_command": "toggle"
-                                        }
+                                        "key_code": "delete_or_backspace"
                                     }
                                 ]
                             },
@@ -2294,13 +2119,6 @@
                                     {
                                         "key_code": "right_control"
                                     }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "right_control": "toggle"
-                                        }
-                                    }
                                 ]
                             },
                             {
@@ -2369,89 +2187,6 @@
                                 "to": [
                                     {
                                         "key_code": "left_shift"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_unless",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.nexon\\.maplestoryna_classic_exe$",
-                                            "^com\\.nexon\\.maplestoryna_exe$",
-                                            "^com\\.nexon\\.plug\\.",
-                                            "^com\\.nexon\\.maplestory\\.na\\.v1$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "conditions": [
-                                    {
-                                        "type": "device_unless",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1118,
-                                                "product_id": 1957
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_unless",
-                                        "bundle_identifiers": [
-                                            "^com\\.carriez\\.rustdesk$"
-                                        ]
-                                    }
-                                ],
-                                "from": {
-                                    "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
                                     }
                                 ]
                             },
@@ -2522,13 +2257,6 @@
                                     {
                                         "key_code": "left_shift"
                                     }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
-                                    }
                                 ]
                             },
                             {
@@ -2598,13 +2326,6 @@
                                     {
                                         "key_code": "left_option"
                                     }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
-                                    }
                                 ]
                             },
                             {
@@ -2673,13 +2394,6 @@
                                 "to": [
                                     {
                                         "key_code": "left_command"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "left_command": "toggle"
-                                        }
                                     }
                                 ]
                             },
@@ -2753,9 +2467,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "right_command": "toggle"
-                                        }
+                                        "key_code": "delete_or_backspace"
                                     }
                                 ]
                             },
@@ -2826,13 +2538,6 @@
                                     {
                                         "key_code": "right_control"
                                     }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "right_control": "toggle"
-                                        }
-                                    }
                                 ]
                             },
                             {
@@ -2901,20 +2606,13 @@
                                 "to": [
                                     {
                                         "key_code": "right_shift"
-                                    }
-                                ],
-                                "to_if_alone": [
-                                    {
-                                        "sticky_modifier": {
-                                            "right_shift": "toggle"
-                                        }
                                     }
                                 ]
                             }
                         ]
                     },
                     {
-                        "description": "Right Option and Sculpt Menu: tap for next-key Hyper, hold for Hyper",
+                        "description": "Right Option taps normally; Sculpt Menu tap is Escape; hold either for Hyper",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -2998,24 +2696,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "left_command": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
+                                        "key_code": "right_option"
                                     }
                                 ]
                             },
@@ -3101,24 +2782,7 @@
                                 ],
                                 "to_if_alone": [
                                     {
-                                        "sticky_modifier": {
-                                            "left_command": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_control": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_option": "toggle"
-                                        }
-                                    },
-                                    {
-                                        "sticky_modifier": {
-                                            "left_shift": "toggle"
-                                        }
+                                        "key_code": "escape"
                                     }
                                 ]
                             }
@@ -3172,6 +2836,7 @@
                                 ]
                             },
                             {
+                                "type": "basic",
                                 "from": {
                                     "key_code": "semicolon"
                                 },
@@ -3941,6 +3606,15 @@
                         "vendor_id": 12951
                     },
                     "ignore": true
+                },
+                {
+                    "identifiers": {
+                        "is_keyboard": true,
+                        "is_pointing_device": true,
+                        "product_id": 1968,
+                        "vendor_id": 13364
+                    },
+                    "ignore": false
                 },
                 {
                     "identifiers": {

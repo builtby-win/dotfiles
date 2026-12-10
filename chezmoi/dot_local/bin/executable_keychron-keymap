@@ -1,0 +1,284 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["hidapi"]
+# ///
+"""keychron-keymap: keyboard-as-code for the Keychron B11 Pro (VIA raw HID, USB only).
+
+Desired keymap = baseline.json (a Keychron Launcher export) + overrides.toml.
+Only the dynamic keymap is read/written; firmware, wireless and RGB are never touched.
+
+  keychron-keymap dump [FILE]       read the board, write a launcher-compatible export (stdout by default)
+  keychron-keymap diff              show board vs desired, change nothing
+  keychron-keymap apply [--yes]     back up the board, write the differences, verify by reading back
+  keychron-keymap restore FILE      write a previous dump/export back to the board
+  keychron-keymap selftest          check keycode encodings (no hardware needed)
+
+Config dir: $KEYCHRON_DIR or ~/.config/keychron/b11pro (baseline.json, overrides.toml).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+VID, PID = 0x3434, 0x07B0
+USAGE_PAGE, USAGE = 0xFF60, 0x61
+ROWS, COLS = 8, 15
+CMD_PROTOCOL, CMD_SET_KEYCODE, CMD_LAYER_COUNT, CMD_GET_BUFFER = 0x01, 0x05, 0x11, 0x12
+
+# ---------------------------------------------------------------- keycodes (QMK >= 0.19 encoding)
+KC: dict[str, int] = {}
+for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+    KC[c] = 0x04 + i
+for i, c in enumerate("1234567890"):
+    KC[c] = 0x1E + i
+for i in range(12):
+    KC[f"F{i + 1}"] = 0x3A + i
+for i in range(12):
+    KC[f"F{i + 13}"] = 0x68 + i
+KC.update(
+    ENT=0x28, ESC=0x29, BSPC=0x2A, TAB=0x2B, SPC=0x2C, MINS=0x2D, EQL=0x2E, LBRC=0x2F, RBRC=0x30,
+    BSLS=0x31, SCLN=0x33, QUOT=0x34, GRV=0x35, COMM=0x36, DOT=0x37, SLSH=0x38, CAPS=0x39,
+    PSCR=0x46, SCRL=0x47, PAUS=0x48, INS=0x49, HOME=0x4A, PGUP=0x4B, DEL=0x4C, END=0x4D, PGDN=0x4E,
+    RGHT=0x4F, LEFT=0x50, DOWN=0x51, UP=0x52,
+    LCTL=0xE0, LSFT=0xE1, LALT=0xE2, LGUI=0xE3, RCTL=0xE4, RSFT=0xE5, RALT=0xE6, RGUI=0xE7,
+    NO=0x00, TRNS=0x01,
+)
+KC["ENTER"], KC["BSPACE"], KC["SPACE"], KC["LOPT"], KC["LCMD"], KC["ROPT"], KC["RCMD"] = 0x28, 0x2A, 0x2C, 0xE2, 0xE3, 0xE6, 0xE7
+MODBITS = {"LCTL": 0x01, "LSFT": 0x02, "LALT": 0x04, "LGUI": 0x08,
+           "RCTL": 0x11, "RSFT": 0x12, "RALT": 0x14, "RGUI": 0x18}
+KC_NAME = {v: k for k, v in KC.items() if k not in ("ENTER", "BSPACE", "SPACE", "LOPT", "LCMD", "ROPT", "RCMD", "NO", "TRNS")}
+
+
+def split_args(s: str) -> list[str]:
+    out, depth, cur = [], 0, ""
+    for ch in s:
+        if ch == "," and depth == 0:
+            out.append(cur.strip()); cur = ""
+            continue
+        depth += ch == "("
+        depth -= ch == ")"
+        cur += ch
+    if cur.strip():
+        out.append(cur.strip())
+    return out
+
+
+def parse_code(expr: str | int) -> int:
+    """KC_A, TRNS, LT(3, KC_SPC), MO(1), LGUI(KC_SPC), LCTL_T(KC_ESC), 0x2129 -> 16-bit keycode."""
+    if isinstance(expr, int):
+        return expr
+    e = expr.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+|\d+", e):
+        return int(e, 0)
+    m = re.fullmatch(r"(\w+)\((.*)\)", e)
+    if m:
+        fn, args = m.group(1).upper(), split_args(m.group(2))
+        if fn == "LT":
+            return 0x4000 | (int(args[0]) << 8) | parse_code(args[1])
+        if fn == "MO":
+            return 0x5220 | int(args[0])
+        if fn == "TG":
+            return 0x5260 | int(args[0])
+        if fn == "TO":
+            return 0x5200 | int(args[0])
+        if fn.endswith("_T") and fn[:-2] in MODBITS:
+            return 0x2000 | (MODBITS[fn[:-2]] << 8) | parse_code(args[0])
+        if fn in MODBITS:
+            return (MODBITS[fn] << 8) | parse_code(args[0])
+        raise SystemExit(f"unknown keycode function: {expr}")
+    name = e.upper().removeprefix("KC_")
+    if name in KC:
+        return KC[name]
+    raise SystemExit(f"unknown keycode: {expr}")
+
+
+def code_name(v: int) -> str:
+    if v in KC_NAME:
+        return "KC_" + KC_NAME[v]
+    if v == 0:
+        return "KC_NO"
+    if 0x5220 <= v < 0x5240:
+        return f"MO({v - 0x5220})"
+    if 0x4000 <= v < 0x5000:
+        return f"LT({(v >> 8) & 15}, {code_name(v & 0xFF)})"
+    return f"0x{v:04X}"
+
+
+# ---------------------------------------------------------------- physical key names -> matrix (row, col)
+NAMED = {
+    "ESC": (6, 1), "TAB": (1, 1), "CAPS": (1, 2), "LSHIFT": (1, 13), "RSHIFT": (2, 13), "LCTRL": (6, 0),
+    "FN1": (4, 8), "FN2": (4, 0), "LOPT": (1, 14), "LCMD": (3, 9), "LBIG": (3, 11), "RBIG": (0, 9),
+    "RCMD": (5, 9), "BKSP": (1, 10), "ENTER": (4, 10), "BSLASH": (2, 10),
+    "LEFT": (5, 12), "UP": (3, 12), "DOWN": (5, 11), "RIGHT": (7, 11),
+}
+
+
+def key_positions(base: list[dict]) -> dict[str, tuple[int, int]]:
+    """Named keys + every plain letter/digit/punctuation key, taken from layer 0 of the baseline."""
+    pos = dict(NAMED)
+    taken = set(NAMED.values())
+    for (r, c), v in base[0].items():
+        if (r, c) in taken or v not in KC_NAME:
+            continue
+        pos.setdefault(KC_NAME[v], (r, c))
+    return pos
+
+
+# ---------------------------------------------------------------- export <-> grids
+Grid = list[dict[tuple[int, int], int]]
+
+
+def load_export(path: Path) -> Grid:
+    d = json.loads(path.read_text())
+    return [{(e["row"], e["col"]): e["val"] for e in layer} for layer in d["keymap"]]
+
+
+def to_export(grid: Grid) -> dict:
+    return {
+        "id": 0, "version": "1.0.0", "MD5": "",
+        "keymap": [[{"col": c, "row": r, "val": v} for (r, c), v in sorted(layer.items())] for layer in grid],
+    }
+
+
+def desired_grid(cfg: Path) -> Grid:
+    grid = load_export(cfg / "baseline.json")
+    ov = cfg / "overrides.toml"
+    if ov.exists():
+        pos = key_positions(grid)
+        for item in tomllib.loads(ov.read_text()).get("key", []):
+            name = str(item["key"]).upper()
+            if name not in pos:
+                raise SystemExit(f"overrides.toml: unknown key '{item['key']}' (known: {', '.join(sorted(pos))})")
+            grid[int(item["layer"])][pos[name]] = parse_code(item["code"])
+    return grid
+
+
+# ---------------------------------------------------------------- HID
+def open_board():
+    import hid
+
+    devs = [d for d in hid.enumerate(VID, PID) if d["usage_page"] == USAGE_PAGE and d["usage"] == USAGE]
+    if not devs:
+        raise SystemExit("B11 Pro raw HID not found - connect it over USB (not Bluetooth/2.4G).")
+    h = hid.device()
+    h.open_path(devs[0]["path"])
+    h.set_nonblocking(0)
+    return h
+
+
+def xfer(h, payload: list[int]) -> bytes:
+    h.write([0x00] + payload + [0] * (32 - len(payload)))
+    r = bytes(h.read(32, 1000))
+    if not r:
+        raise SystemExit("no reply from keyboard")
+    return r
+
+
+def read_board(h) -> Grid:
+    layers = xfer(h, [CMD_LAYER_COUNT])[1]
+    total = layers * ROWS * COLS * 2
+    buf = bytearray()
+    while len(buf) < total:
+        n = min(28, total - len(buf))
+        r = xfer(h, [CMD_GET_BUFFER, len(buf) >> 8, len(buf) & 0xFF, n])
+        buf += r[4:4 + n]
+    grid: Grid = []
+    for li in range(layers):
+        layer = {}
+        for r in range(ROWS):
+            for c in range(COLS):
+                i = ((li * ROWS + r) * COLS + c) * 2
+                layer[(r, c)] = (buf[i] << 8) | buf[i + 1]
+        grid.append(layer)
+    return grid
+
+
+def diff(cur: Grid, want: Grid):
+    return [(li, p, cur[li].get(p, 0), v) for li, layer in enumerate(want) for p, v in sorted(layer.items())
+            if cur[li].get(p, 0) != v]
+
+
+def label(base: Grid, p) -> str:
+    inv = {v: k for k, v in key_positions(base).items()}
+    return inv.get(p, f"r{p[0]}c{p[1]}")
+
+
+def cfg_dir(args: list[str]) -> Path:
+    return Path(os.environ.get("KEYCHRON_DIR") or Path.home() / ".config/keychron/b11pro")
+
+
+def backup_dir() -> Path:
+    d = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "keychron" / "backups"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def write_changes(h, changes) -> None:
+    for li, (r, c), _old, new in changes:
+        xfer(h, [CMD_SET_KEYCODE, li, r, c, new >> 8, new & 0xFF])
+
+
+def cmd_selftest() -> None:
+    cases = {"LT(3, KC_SPC)": 0x432C, "MO(1)": 0x5221, "LCTL_T(KC_ESC)": 0x2129, "LGUI(KC_SPC)": 0x082C,
+             "KC_RGUI": 0xE7, "TRNS": 0x0001, "0x7E07": 0x7E07, "RGUI_T(KC_BSPC)": 0x382A}
+    bad = [(k, hex(parse_code(k)), hex(v)) for k, v in cases.items() if parse_code(k) != v]
+    if bad:
+        raise SystemExit(f"selftest FAILED: {bad}")
+    print(f"selftest ok ({len(cases)} encodings)")
+
+
+def main(argv: list[str]) -> None:
+    cmd = argv[0] if argv else "help"
+    rest = argv[1:]
+    if cmd in ("help", "-h", "--help"):
+        print(__doc__); return
+    if cmd == "selftest":
+        return cmd_selftest()
+    cfg = cfg_dir(rest)
+    if cmd == "dump":
+        h = open_board()
+        out = json.dumps(to_export(read_board(h)), indent=1)
+        Path(rest[0]).write_text(out) if rest else print(out)
+        return
+    if cmd == "diff":
+        h = open_board()
+        cur, want = read_board(h), desired_grid(cfg)
+        ch = diff(cur, want)
+        for li, p, old, new in ch:
+            print(f"layer {li} {label(want, p):8} {code_name(old):>16} -> {code_name(new)}")
+        print(f"{len(ch)} difference(s)" if ch else "board matches desired keymap")
+        return
+    if cmd in ("apply", "restore"):
+        if cmd == "restore":
+            want = load_export(Path(rest[0]).expanduser())
+        else:
+            want = desired_grid(cfg)
+        h = open_board()
+        cur = read_board(h)
+        ch = diff(cur, want)
+        for li, p, old, new in ch:
+            print(f"layer {li} {label(want, p):8} {code_name(old):>16} -> {code_name(new)}")
+        if not ch:
+            print("nothing to do"); return
+        if "--yes" not in rest and cmd == "apply":
+            print(f"{len(ch)} change(s); dry run. Re-run with --yes to write."); return
+        bk = backup_dir() / f"b11pro-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        bk.write_text(json.dumps(to_export(cur), indent=1))
+        print(f"backup: {bk}")
+        write_changes(h, ch)
+        left = diff(read_board(h), want)
+        if left:
+            raise SystemExit(f"verify FAILED: {len(left)} key(s) differ after write")
+        print(f"applied {len(ch)} change(s); verified by read-back. Undo: keychron-keymap restore {bk}")
+        return
+    raise SystemExit(f"unknown command '{cmd}' (try --help)")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
