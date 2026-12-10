@@ -79,6 +79,7 @@ switch ($Command) {
         Write-Host "Commands:"
         Write-Host "  bb update           Pull updates and reapply Windows setup"
         Write-Host "  bb setup            Run the interactive Windows setup"
+        Write-Host "  bb setup revert     Restore files from setup backups"
         Write-Host "  bb status           Show Windows setup status"
         Write-Host "  bb kanata           Run Kanata with the Windows config"
         Write-Host "  bb kanata-debug     Run Kanata with debug output"

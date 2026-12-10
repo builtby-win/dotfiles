@@ -42,6 +42,7 @@ export interface App {
   name: string;
   value: string;
   brewName: string;
+  wingetId?: string;       // Windows winget package ID (when supported on Windows)
   cask?: boolean;
   manualDownload?: boolean;
   configs?: string[];
@@ -62,12 +63,12 @@ export const APPS: App[] = [
   // CLI Tools
   { name: "tmux", value: "tmux", brewName: "tmux", checked: true, dependencies: ["sesh", "fzf", "xclip"], desc: "Terminal multiplexer - split panes, sessions", url: "https://github.com/tmux/tmux", platforms: { macos: true, linux: true, windows: false }, category: "cli" },
   { name: "btop", value: "btop", brewName: "btop", desc: "Modern resource monitor (better than htop)", url: "https://github.com/aristocratos/btop", category: "cli" },
-  { name: "fzf", value: "fzf", brewName: "fzf", desc: "Fuzzy finder for files, history, and more", url: "https://github.com/junegunn/fzf", category: "cli" },
-  { name: "ripgrep", value: "ripgrep", brewName: "ripgrep", desc: "Blazing fast grep replacement", url: "https://github.com/BurntSushi/ripgrep", category: "cli" },
-  { name: "gh", value: "gh", brewName: "gh", checked: true, desc: "GitHub CLI - PRs, issues, auth from terminal", url: "https://cli.github.com", category: "cli" },
-  { name: "bat", value: "bat", brewName: "bat", desc: "cat with syntax highlighting", url: "https://github.com/sharkdp/bat", category: "cli" },
-  { name: "eza", value: "eza", brewName: "eza", desc: "Modern ls with colors and icons", url: "https://github.com/eza-community/eza", category: "cli" },
-  { name: "zoxide", value: "zoxide", brewName: "zoxide", desc: "Smarter cd that learns your habits", url: "https://github.com/ajeetdsouza/zoxide", category: "cli" },
+  { name: "fzf", value: "fzf", brewName: "fzf", wingetId: "junegunn.fzf", desc: "Fuzzy finder for files, history, and more", url: "https://github.com/junegunn/fzf", category: "cli" },
+  { name: "ripgrep", value: "ripgrep", brewName: "ripgrep", wingetId: "BurntSushi.ripgrep.MSVC", desc: "Blazing fast grep replacement", url: "https://github.com/BurntSushi/ripgrep", category: "cli" },
+  { name: "gh", value: "gh", brewName: "gh", checked: true, wingetId: "GitHub.cli", desc: "GitHub CLI - PRs, issues, auth from terminal", url: "https://cli.github.com", category: "cli" },
+  { name: "bat", value: "bat", brewName: "bat", wingetId: "sharkdp.bat", desc: "cat with syntax highlighting", url: "https://github.com/sharkdp/bat", category: "cli" },
+  { name: "eza", value: "eza", brewName: "eza", wingetId: "eza-community.eza", desc: "Modern ls with colors and icons", url: "https://github.com/eza-community/eza", category: "cli" },
+  { name: "zoxide", value: "zoxide", brewName: "zoxide", wingetId: "ajeetdsouza.zoxide", desc: "Smarter cd that learns your habits", url: "https://github.com/ajeetdsouza/zoxide", category: "cli" },
   { name: "sesh", value: "sesh", brewName: "sesh", desc: "Smart session manager for tmux", url: "https://github.com/joshmedeski/sesh", category: "cli" },
   { name: "Herdr", value: "herdr", brewName: "herdr", linuxInstallCommand: "curl -fsSL https://herdr.dev/install.sh | sh", checked: true, detectCmd: "command -v herdr", desc: "Agent-aware terminal multiplexer", url: "https://herdr.dev", platforms: { macos: true, linux: true, windows: false }, category: "cli" },
   { name: "GitButler CLI", value: "gitbutler", brewName: "", detectCmd: "command -v but", installCommand: "curl -fsSL https://gitbutler.com/install.sh | sh", desc: "Stacked and parallel branches from the terminal (but)", url: "https://docs.gitbutler.com/cli-overview", platforms: { macos: true, linux: true, windows: false }, category: "cli" },

@@ -3,6 +3,7 @@ import { checkbox, confirm } from "@inquirer/prompts";
 import { execSync } from "child_process";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
+import { revertBackups } from "./lib/backups";
 
 // Colors
 const colors = {
@@ -17,6 +18,7 @@ const colors = {
 
 const DOTFILES_DIR = dirname(fileURLToPath(import.meta.url));
 const SKIP_CORE = process.argv.includes("--skip-core");
+const ACTION = process.argv[2];
 
 type OptionalChoice = {
   name: string;
@@ -118,6 +120,11 @@ function installNpmGlobal(name: string, cmd: string) {
 }
 
 async function runSetup() {
+  if (ACTION === "revert") {
+    await revertBackups();
+    return;
+  }
+
   console.log("");
   console.log(`${colors.cyan}${colors.bold}=== Windows Dotfiles Setup ===${colors.reset}`);
   console.log("This script configures a Unix-like Windows development environment.");

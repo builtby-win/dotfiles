@@ -10,7 +10,7 @@ if [[ "$(uname -s)" == "Linux" ]]; then
     exec bash "$LINUX_BOOTSTRAP_PATH" "$@"
   fi
 
-  exec bash -c "$(curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap-linux.sh)"
+  exec bash -s -- "$@" < <(curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap-linux.sh)
 fi
 
 # Colors
@@ -52,6 +52,10 @@ print_debug() {
 }
 
 confirm_install_plan() {
+  if [[ "${NON_INTERACTIVE:-0}" -eq 1 ]]; then
+    return 0
+  fi
+
   echo ""
   echo -e "${BOLD}Before anything changes, here is the plan:${NC}"
   echo "  1. Use this folder for the dotfiles repo: $DOTFILES_DIR"
@@ -237,6 +241,10 @@ install_project_dependencies() {
 }
 
 prompt_shell_refresh() {
+  if [[ "${NON_INTERACTIVE:-0}" -eq 1 ]]; then
+    return 0
+  fi
+
   if [[ ! -r /dev/tty || -z "${SHELL:-}" || ! -x "$SHELL" ]]; then
     print_warning "Open a new terminal or run exec \"\$SHELL\" -l to refresh your PATH."
     return 0
@@ -262,10 +270,24 @@ prompt_shell_refresh() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" 2>/dev/null)" && pwd 2>/dev/null || echo "")"
 REPO_URL="https://github.com/builtby-win/dotfiles.git"
 SETUP_PATH=""
+NON_INTERACTIVE=0
 FORWARDED_ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -y|--yes)
+      NON_INTERACTIVE=1
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: bootstrap.sh [options]"
+      echo "  -y, --yes            Run non-interactively (skip prompts and interactive setup)"
+      echo "  --focus              Run focused Back2Vibing setup"
+      echo "  --setup-path <path>  Use focus, standard, minimal, customize, or ai_agent"
+      echo "  --preset <name|path> Preset JSON from presets/ or a file path"
+      echo "  -h, --help           Show this help message"
+      exit 0
+      ;;
     --focus)
       SETUP_PATH="focus"
       FORWARDED_ARGS+=("$1")
@@ -307,11 +329,15 @@ print_banner
 ensure_xcode_command_line_tools
 
 # Ask for install location
-echo -e "Where should we install the dotfiles? ${CYAN}(press enter for ~/dotfiles)${NC}"
-read -r -p "> " DOTFILES_DIR < /dev/tty || {
-  print_error "Cannot read from terminal. Make sure you're running this script interactively."
-  exit 1
-}
+if [[ "$NON_INTERACTIVE" -eq 1 ]]; then
+  DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
+else
+  echo -e "Where should we install the dotfiles? ${CYAN}(press enter for ~/dotfiles)${NC}"
+  read -r -p "> " DOTFILES_DIR < /dev/tty || {
+    print_error "Cannot read from terminal. Make sure you're running this script interactively."
+    exit 1
+  }
+fi
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
 DOTFILES_DIR="${DOTFILES_DIR/#\~/$HOME}"
 print_debug "Install directory: $DOTFILES_DIR"
@@ -543,7 +569,9 @@ print_step "[4/4] Opening guided setup..."
 # login shell, so the login shell path may fail.  Fall back to
 # direct pnpm exec, explicit tsx, then npm exec.
 
-if "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1; then
+if [[ "$NON_INTERACTIVE" -eq 1 ]]; then
+  print_warning "Skipping interactive setup in non-interactive mode"
+elif "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1; then
   print_success "Interactive setup complete!"
 elif cd "$DOTFILES_DIR" && pnpm exec tsx setup.ts "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"} < /dev/tty 2>&1; then
   print_success "Interactive setup complete!"

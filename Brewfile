@@ -2,8 +2,6 @@
 # This is a reference list. The setup script installs apps interactively.
 
 # Taps
-tap "homebrew/cask"
-tap "homebrew/cask-fonts"
 tap "joshmedeski/sesh"
 
 # CLI Tools

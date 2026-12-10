@@ -1,8 +1,8 @@
 import { checkbox, confirm } from "@inquirer/prompts";
-import { existsSync, readFileSync, writeFileSync, renameSync, readdirSync, rmSync } from "fs";
-import { join } from "path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, readdirSync, rmSync } from "fs";
+import { basename, dirname, join } from "path";
 import { backupExistingPath, getSafeBackupName } from "./backup-policy";
-import { log, HOME, MANIFEST_PATH, DOTFILES_BACKUP_DIR } from "./context";
+import { log, HOME, MANIFEST_PATH, LEGACY_BACKUP_MANIFEST_PATH, DOTFILES_BACKUP_DIR } from "./context";
 
 // Backup manifest to track all backups
 export interface BackupEntry {
@@ -18,17 +18,23 @@ export interface BackupManifest {
 }
 
 export function loadManifest(): BackupManifest {
-  if (existsSync(MANIFEST_PATH)) {
-    try {
-      return JSON.parse(readFileSync(MANIFEST_PATH, "utf-8"));
-    } catch {
-      return { version: 1, entries: [] };
+  for (const candidate of [MANIFEST_PATH, LEGACY_BACKUP_MANIFEST_PATH]) {
+    if (existsSync(candidate)) {
+      try {
+        return JSON.parse(readFileSync(candidate, "utf-8"));
+      } catch {
+        return { version: 1, entries: [] };
+      }
     }
   }
   return { version: 1, entries: [] };
 }
 
 export function saveManifest(manifest: BackupManifest): void {
+  const dir = dirname(MANIFEST_PATH);
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+  }
   writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
 }
 
@@ -55,10 +61,10 @@ export function pruneBackupFiles(prefix: string, keep = 1): void {
   const manifest = loadManifest();
 
   for (const backupName of staleBackups) {
-    rmSync(join(DOTFILES_BACKUP_DIR, backupName), { force: true });
+    rmSync(join(DOTFILES_BACKUP_DIR, backupName), { recursive: true, force: true });
   }
 
-  manifest.entries = manifest.entries.filter((entry) => !staleBackups.has(entry.backup.split("/").pop() ?? ""));
+  manifest.entries = manifest.entries.filter((entry) => !staleBackups.has(basename(entry.backup)));
   saveManifest(manifest);
 }
 

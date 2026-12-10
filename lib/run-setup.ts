@@ -62,9 +62,7 @@ export async function runSetup(): Promise<void> {
   const selectableApps = currentPlatform === "linux"
     ? platformApps.filter((app) => !app.cask && linuxCommandCategories.has(app.category))
     : platformApps;
-  const selectableManagedConfigs = currentPlatform === "linux"
-    ? platformManagedConfigs.filter((config) => config.value === "zsh" || config.value === "tmux" || config.value === "nvim")
-    : platformManagedConfigs;
+  const selectableManagedConfigs = platformManagedConfigs;
   const installItemLabel = currentPlatform === "linux" ? "commands" : "apps";
 
   // Check what's already installed
@@ -114,7 +112,11 @@ export async function runSetup(): Promise<void> {
                              detectedFeaturesList.length > 0;
 
     console.log(`${colors.cyan}${colors.bold}Welcome to builtby.win/dotfiles!${colors.reset}`);
-    console.log(`${colors.dim}Setup starts with the recommended full AI/dev workflow, with iTerm2 as the first terminal and OpenCode as the default AI coding CLI. You can also select Codex before install.${colors.reset}`);
+    if (currentPlatform === "macos") {
+      console.log(`${colors.dim}Setup starts with the recommended full AI/dev workflow, with iTerm2 as the first terminal and OpenCode as the default AI coding CLI. You can also select Codex before install.${colors.reset}`);
+    } else {
+      console.log(`${colors.dim}Setup starts with the recommended full AI/dev workflow, with OpenCode and Claude Code selected by default. You can also select Codex before install.${colors.reset}`);
+    }
     console.log("");
 
     // Support --focus flag and bootstrap handoff
@@ -196,7 +198,10 @@ export async function runSetup(): Promise<void> {
       console.log("");
     } else if (setupPath === "focus") {
       selectedApps = await selectFocusedWorkflowApps(selectableApps, appStates, installItemLabel);
-      selectedManagedConfigs = ["zsh", "tmux", "iterm2"];
+      const focusManagedDefaults = ["zsh", "tmux", "iterm2"];
+      selectedManagedConfigs = focusManagedDefaults.filter((value) =>
+        selectableManagedConfigs.some((c) => c.value === value),
+      );
       selectedFeatures = ["tips"];
       skipToRecap = true;
       currentStep = 4;
