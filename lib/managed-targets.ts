@@ -16,8 +16,9 @@ export const CHEZMOI_TARGETS: Record<string, string[]> = {
   zsh: [".config/starship.toml"],
   tmux: [
     ".config/tmux",
-    ".local/bin/b2v",
-    ".local/bin/coolify",
+    ".local/bin/b2v-running",
+    ".local/bin/b2v-open",
+    ".local/bin/b2v-switch-or",
     ".local/bin/sesh",
     ".local/bin/tmux-smart",
   ],
