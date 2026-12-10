@@ -15,18 +15,15 @@ describe('Karabiner module wiring', () => {
   });
 
 
-  it('keeps the Keychron right-Command tap-for-Backspace rule first and device-scoped', () => {
+  it('configures Keychron Right Command tap/hold in the board keymap, not Karabiner', () => {
     const config = JSON.parse(readRepoFile('chezmoi/dot_config/karabiner/karabiner.json'));
     const profile = config.profiles.find((p: { selected?: boolean }) => p.selected);
-    const rule = profile.complex_modifications.rules[0];
-    expect(rule.description).toContain('Keychron B11 Pro');
-    const m = rule.manipulators[0];
-    expect(m.from.key_code).toBe('right_command');
-    expect(m.to_if_alone[0].key_code).toBe('delete_or_backspace');
-    expect(m.conditions[0]).toEqual({
-      type: 'device_if',
-      identifiers: [{ vendor_id: 13364, product_id: 1968 }],
-    });
+    expect(profile.complex_modifications.rules.some(
+      (rule: { description: string }) => rule.description.includes('Keychron B11 Pro'),
+    )).toBe(false);
+
+    const overrides = readRepoFile('chezmoi/dot_config/keychron/b11pro/overrides.toml');
+    expect(overrides).toContain('key = "RCMD"\ncode = "RGUI_T(KC_BSPC)"');
   });
 
   it('supports both push and pull sync directions', () => {
@@ -165,8 +162,12 @@ describe('Karabiner module wiring', () => {
     const config = JSON.parse(readRepoFile('chezmoi/dot_config/karabiner/karabiner.json'));
     const rules = config.profiles[0].complex_modifications.rules;
 
-    expect(helper).toContain('karabiner_cli');
+    expect(helper).toContain('/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli');
     expect(helper).toContain('--set-variables');
+    expect(neru).toContain('"Cmd+Ctrl+Alt+Shift+Space" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
+    expect(neru).toContain('hint_characters = "adfghjkl"');
+    const hintsHotkeys = neru.split('[hints.hotkeys]')[1]?.split('\n[')[0] ?? '';
+    expect(hintsHotkeys).toContain('"s" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
     expect(neru).toContain('~/.local/bin/karabiner-layer scroll');
     expect(neru).toContain('~/.local/bin/karabiner-layer nudge');
     expect(neru).toContain('~/.local/bin/karabiner-layer off');

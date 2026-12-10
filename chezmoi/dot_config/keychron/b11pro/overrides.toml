@@ -8,11 +8,11 @@ layer = 0
 key = "RBIG"
 code = "LT(3, KC_SPC)"
 
-# Right Cmd sends *right* command so Karabiner can tap-for-Backspace on that key only.
+# Right Command: Backspace on tap; Command while held.
 [[key]]
 layer = 0
 key = "RCMD"
-code = "KC_RGUI"
+code = "RGUI_T(KC_BSPC)"
 
 # --- Layer 3: hold either Space ---
 # Spotlight (Cmd+Space) from the left big key too, so Space+Space works from either thumb order
