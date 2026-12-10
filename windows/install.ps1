@@ -201,7 +201,13 @@ if (!(Get-Command git -ErrorAction SilentlyContinue)) {
 Write-Ok "Git found."
 
 # 3. Clone/Update Dotfiles Repository
-$dotfilesDir = Join-Path $HOME "dotfiles"
+if ($DotfilesDir -and -not [string]::IsNullOrWhiteSpace($DotfilesDir)) {
+    $dotfilesDir = $DotfilesDir
+} elseif ($env:DOTFILES_DIR -and -not [string]::IsNullOrWhiteSpace($env:DOTFILES_DIR)) {
+    $dotfilesDir = $env:DOTFILES_DIR
+} else {
+    $dotfilesDir = Join-Path $HOME "dotfiles"
+}
 if (!(Test-Path $dotfilesDir)) {
     Write-Host "Cloning dotfiles repository..." -ForegroundColor Yellow
     git clone https://github.com/builtby-win/dotfiles.git $dotfilesDir
@@ -269,30 +275,47 @@ if (Test-Path $tmuxSourceDir) {
     Write-Host "Syncing tmux/psmux config..." -ForegroundColor Yellow
     if (Test-Path $tmuxDestDir) { Remove-Item $tmuxDestDir -Recurse -Force }
     Copy-Item -Path $tmuxSourceDir -Destination $tmuxDestDir -Recurse -Force
+    # Strip chezmoi's executable_ prefix from copied helper scripts
+    Get-ChildItem -Path $tmuxDestDir -File -Filter "executable_*" | ForEach-Object {
+        $cleanName = $_.Name -replace '^executable_', ''
+        Rename-Item -Path $_.FullName -NewName $cleanName -Force
+    }
     Set-DotfileLink $tmuxBootstrapSource $tmuxBootstrapDest
 }
 
-# 4.2 AI Tools (Claude & Cursor)
-$appData = $env:APPDATA
-$localAppData = $env:LOCALAPPDATA
+# 4.2 AI Tools (Claude, Cursor, OpenCode, Codex, Gemini) with backups
+function Sync-AiToolTemplates {
+    param(
+        [string]$Name,
+        [string]$SourceDir,
+        [string]$TargetDir
+    )
 
-# Claude (typically in %APPDATA%/claude-code)
-$claudeConfigDir = Join-Path $appData "claude-code"
-if (!(Test-Path $claudeConfigDir)) { New-Item -ItemType Directory $claudeConfigDir }
-Write-Host "Copying Claude templates..." -ForegroundColor Yellow
-Copy-Item -Path (Join-Path $dotfilesDir "ai/tool-settings/claude/*") -Destination $claudeConfigDir -Recurse -Force
+    if (!(Test-Path $SourceDir)) { return }
+    if (!(Test-Path $TargetDir)) { New-Item -ItemType Directory $TargetDir -Force | Out-Null }
 
-# Cursor (typically in %APPDATA%/Cursor/User)
-$cursorConfigDir = Join-Path $appData "Cursor/User"
-if (!(Test-Path $cursorConfigDir)) { 
-    # Try to create the parent directories if they don't exist
-    New-Item -ItemType Directory (Join-Path $appData "Cursor") -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory $cursorConfigDir -ErrorAction SilentlyContinue 
+    $backupDir = Join-Path $HOME ".builtby.win/temp/backups"
+    $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Write-Host "Copying $Name templates to $TargetDir..." -ForegroundColor Yellow
+    Get-ChildItem -Path $SourceDir -Recurse -File | ForEach-Object {
+        $relPath = $_.FullName.Substring($SourceDir.Length).TrimStart('\', '/')
+        $destPath = Join-Path $TargetDir $relPath
+        $destParent = Split-Path $destPath
+        if (!(Test-Path $destParent)) { New-Item -ItemType Directory $destParent -Force | Out-Null }
+        if (Test-Path $destPath) {
+            if (!(Test-Path $backupDir)) { New-Item -ItemType Directory $backupDir -Force | Out-Null }
+            $safeName = ($relPath -replace '[\\/]', '__')
+            Copy-Item -Path $destPath -Destination (Join-Path $backupDir "${Name}__${safeName}.dotfiles-backup.${timestamp}") -Force
+        }
+        Copy-Item -Path $_.FullName -Destination $destPath -Force
+    }
 }
-if (Test-Path $cursorConfigDir) {
-    Write-Host "Copying Cursor templates..." -ForegroundColor Yellow
-    Copy-Item -Path (Join-Path $dotfilesDir "ai/tool-settings/cursor/*") -Destination $cursorConfigDir -Recurse -Force
-}
+
+Sync-AiToolTemplates "Claude" (Join-Path $dotfilesDir "ai/tool-settings/claude") (Join-Path $HOME ".claude")
+Sync-AiToolTemplates "Cursor" (Join-Path $dotfilesDir "ai/tool-settings/cursor") (Join-Path $HOME ".cursor")
+Sync-AiToolTemplates "OpenCode" (Join-Path $dotfilesDir "ai/tool-settings/opencode") (Join-Path $HOME ".config/opencode")
+Sync-AiToolTemplates "Codex" (Join-Path $dotfilesDir "ai/tool-settings/codex") (Join-Path $HOME ".codex")
+Sync-AiToolTemplates "Gemini" (Join-Path $dotfilesDir "ai/tool-settings/gemini") (Join-Path $HOME ".gemini")
 
 # 5. Finalizing
 Write-Ok "Bootstrap complete."

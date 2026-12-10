@@ -53,7 +53,7 @@ describe("Neovim module wiring", () => {
     expect(setupTs).toContain('nvim: [".config/nvim"]');
     expect(setupTs).not.toContain('".config/nvim/init.lua"');
     expect(setupTs).not.toContain('".config/nvim/lua/builtby/init.lua"');
-    expect(setupTs).toContain('config.value === "nvim"');
+    expect(setupTs).toContain('value: "nvim", checked: false, platforms: { macos: true, linux: true, windows: false }');
     expect(functionsSh).toContain("bb setup nvim");
     expect(readme).toContain("| Neovim |");
     expect(readme).toContain("docs/modules/nvim.md");

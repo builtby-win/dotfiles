@@ -1,5 +1,6 @@
 import { join, dirname } from "path";
 import { homedir } from "os";
+import { fileURLToPath } from "url";
 import { getBuiltbyBackupDir } from "./backup-policy";
 
 // Colors
@@ -23,15 +24,17 @@ export const log = {
 };
 
 // Get dotfiles directory from script location (where user cloned it)
-export const DOTFILES_DIR = dirname(dirname(new URL(import.meta.url).pathname));
+export const DOTFILES_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const HOME = homedir();
-
-export const MANIFEST_PATH = join(DOTFILES_DIR, ".backup-manifest.json");
 
 export const DOTFILES_BACKUP_DIR = getBuiltbyBackupDir(HOME);
 
 export const DOTFILES_CONFIG_DIR = join(HOME, ".config", "dotfiles");
+
+export const MANIFEST_PATH = join(DOTFILES_CONFIG_DIR, "backup-manifest.json");
+
+export const LEGACY_BACKUP_MANIFEST_PATH = join(DOTFILES_DIR, ".backup-manifest.json");
 
 export const DOTFILES_PATH_FILE = join(DOTFILES_CONFIG_DIR, "path");
 

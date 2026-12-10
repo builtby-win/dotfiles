@@ -22,15 +22,5 @@
         }
       }
     }
-  },
-  "mcp": {
-    "cua-driver": {
-      "command": [
-        "/Users/winstonzhao/.local/bin/cua-driver",
-        "mcp"
-      ],
-      "enabled": true,
-      "type": "local"
-    }
   }
 }

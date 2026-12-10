@@ -1,3 +1,20 @@
 {{ if ne .chezmoi.os "linux" }}
 .config/omarchy
 {{ end }}
+{{ if ne .chezmoi.os "darwin" }}
+Library
+.hammerspoon
+.config/karabiner
+.config/neru
+.config/cmux
+.local/bin/karabiner-layer
+{{ end }}
+{{ if eq .chezmoi.os "windows" }}
+.zshrc
+.local/bin
+.config/ghostty
+.config/herdr
+.config/herdr-nvim
+.config/rex
+.config/espanso
+{{ end }}

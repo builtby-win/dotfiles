@@ -172,12 +172,11 @@ describe('Linux bootstrap workflow', () => {
     expect(content).toContain('platforms: { macos: true, linux: false, windows: false }');
   });
 
-  it('filters Linux setup suggestions to command-line tools only', () => {
+  it('filters Linux setup suggestions to command-line tools and platform-supported configs', () => {
     const content = readSetupSource();
     expect(content).toContain('const linuxCommandCategories = new Set<AppCategory>(["cli", "ai"])');
     expect(content).toContain('platformApps.filter((app) => !app.cask && linuxCommandCategories.has(app.category))');
-    expect(content).toContain('const selectableManagedConfigs = currentPlatform === "linux"');
-    expect(content).toContain('platformManagedConfigs.filter((config) => config.value === "zsh" || config.value === "tmux" || config.value === "nvim")');
+    expect(content).toContain('const selectableManagedConfigs = platformManagedConfigs;');
   });
 
   it('adds OpenCode CLI install path for Linux', () => {

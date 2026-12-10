@@ -175,24 +175,28 @@ _bb_prune_backups() {
     return 0
   fi
 
-  local -a matches
+  local -a matches=()
   local path name
-  shopt -s nullglob
-  for path in "$backup_dir"/*; do
+  while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
     name="${path##*/}"
     if [[ -z "$prefix" || "$name" == "$prefix"* ]]; then
       matches+=("$path")
     fi
-  done
-  shopt -u nullglob
+  done < <(find "$backup_dir" -mindepth 1 -maxdepth 1 2>/dev/null | sort -r)
 
   if [[ ${#matches[@]} -le "$keep" ]]; then
     return 0
   fi
 
-  IFS=$'\n' matches=($(printf '%s\n' "${matches[@]}" | sort -r))
-  unset IFS
-  local -a stale=("${matches[@]:$keep}")
+  local -a stale=()
+  local idx=0
+  for path in "${matches[@]}"; do
+    if [[ "$idx" -ge "$keep" ]]; then
+      stale+=("$path")
+    fi
+    idx=$((idx + 1))
+  done
 
   if [[ ${#stale[@]} -eq 0 ]]; then
     return 0
@@ -205,7 +209,7 @@ _bb_prune_backups() {
     return 0
   fi
 
-  rm -f -- "${stale[@]}"
+  rm -rf -- "${stale[@]}"
   printf 'Removed old backups:\n'
   printf '  - %s\n' "${stale[@]}"
 }
@@ -219,38 +223,52 @@ _bb_prune_backup_groups() {
     return 0
   fi
 
-  local -A groups
-  local -a group_keys
-  local path name group_key
-
-  shopt -s nullglob
-  for path in "$backup_dir"/*.dotfiles-backup.*; do
+  local -a group_keys=()
+  local path name group_key existing seen
+  while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
     name="${path##*/}"
     group_key="${name%.dotfiles-backup.*}"
-    if [[ -z "${groups[$group_key]:-}" ]]; then
+    seen=0
+    for existing in "${group_keys[@]}"; do
+      if [[ "$existing" == "$group_key" ]]; then
+        seen=1
+        break
+      fi
+    done
+    if [[ "$seen" -eq 0 ]]; then
       group_keys+=("$group_key")
-      groups[$group_key]="$path"
-    else
-      groups[$group_key]+=$'\n'"$path"
     fi
-  done
-  shopt -u nullglob
+  done < <(find "$backup_dir" -mindepth 1 -maxdepth 1 -name '*.dotfiles-backup.*' 2>/dev/null | sort -r)
 
-  local key
+  local key idx
   for key in "${group_keys[@]}"; do
-    mapfile -t group_paths < <(printf '%s\n' "${groups[$key]}" | sort -r)
+    local -a group_paths=()
+    while IFS= read -r path; do
+      [[ -z "$path" ]] && continue
+      group_paths+=("$path")
+    done < <(find "$backup_dir" -mindepth 1 -maxdepth 1 -name "${key}.dotfiles-backup.*" 2>/dev/null | sort -r)
+
     if [[ ${#group_paths[@]} -le "$keep" ]]; then
       continue
     fi
 
-    local -a stale=("${group_paths[@]:$keep}")
+    local -a stale=()
+    idx=0
+    for path in "${group_paths[@]}"; do
+      if [[ "$idx" -ge "$keep" ]]; then
+        stale+=("$path")
+      fi
+      idx=$((idx + 1))
+    done
+
     if [[ "$auto_yes" != "1" ]]; then
       echo "Would remove old backups for $key:"
       printf '  - %s\n' "${stale[@]}"
       continue
     fi
 
-    rm -f -- "${stale[@]}"
+    rm -rf -- "${stale[@]}"
     printf 'Removed old backups for %s:\n' "$key"
     printf '  - %s\n' "${stale[@]}"
   done
@@ -480,12 +498,16 @@ bb() {
           (cd "$dotfiles_dir" && pnpm exec tsx setup.ts "$module")
           return $?
           ;;
-        all|shell|zsh|tmux|nvim|hammerspoon|karabiner|ghostty|iterm2)
+        all|shell|zsh|tmux|nvim|hammerspoon|karabiner|omarchy|omp|ghostty|iterm2)
           if [[ "$module" == "hammerspoon" || "$module" == "karabiner" || "$module" == "iterm2" ]]; then
             if [[ "$(uname)" != "Darwin" ]]; then
               echo "$module is macOS only."
               return 1
             fi
+          fi
+          if [[ "$module" == "omarchy" && "$(uname)" != "Linux" ]]; then
+            echo "omarchy is Linux only."
+            return 1
           fi
           if [[ "$module" == "iterm2" ]]; then
             local iterm_script="$dotfiles_dir/scripts/setup-iterm-defaults.sh"
@@ -496,12 +518,12 @@ bb() {
             bash "$iterm_script"
             return $?
           fi
+          local apply_script="$dotfiles_dir/scripts/apply-chezmoi.sh"
+          if [[ ! -f "$apply_script" ]]; then
+            echo "chezmoi apply helper not found: $apply_script"
+            return 1
+          fi
           if [[ "$module" == "ghostty" ]]; then
-            local apply_script="$dotfiles_dir/scripts/apply-chezmoi.sh"
-            if [[ ! -f "$apply_script" ]]; then
-              echo "chezmoi apply helper not found: $apply_script"
-              return 1
-            fi
             echo "bb setup ghostty: applying Ghostty config."
             if [[ "$(uname)" == "Darwin" ]]; then
               bash "$apply_script" "$HOME/.config/ghostty/config" "$HOME/Library/Application Support/com.mitchellh.ghostty/config"
@@ -510,10 +532,44 @@ bb() {
             fi
             return $?
           fi
-          if [[ "$module" == "tmux" ]]; then
-          fi
           echo "bb setup ${module}: applying chezmoi-managed dotfiles."
-          bb apply || return $?
+          case "$module" in
+            shell|zsh)
+              bash "$apply_script" || return $?
+              ;;
+            tmux)
+              bash "$apply_script" \
+                "$HOME/.config/tmux" \
+                "$HOME/.local/bin/b2v-running" \
+                "$HOME/.local/bin/b2v-open" \
+                "$HOME/.local/bin/b2v-switch-or" \
+                "$HOME/.local/bin/sesh" \
+                "$HOME/.local/bin/tmux-smart" || return $?
+              ;;
+            nvim)
+              bash "$apply_script" "$HOME/.config/nvim" || return $?
+              ;;
+            hammerspoon)
+              bash "$apply_script" "$HOME/.hammerspoon" || return $?
+              ;;
+            karabiner)
+              bash "$apply_script" \
+                "$HOME/.config/karabiner/karabiner.json" \
+                "$HOME/.config/neru/config.toml" \
+                "$HOME/.local/bin/karabiner-layer" || return $?
+              ;;
+            omarchy)
+              bash "$apply_script" \
+                "$HOME/.config/omarchy/shell.json" \
+                "$HOME/.config/omarchy/plugins/builtby.leader" || return $?
+              ;;
+            omp)
+              bash "$apply_script" "$HOME/.omp/agent" || return $?
+              ;;
+            *)
+              bb apply || return $?
+              ;;
+          esac
           if [[ "$module" == "tmux" && -n "$TMUX" ]]; then
             command tmux source-file "$HOME/.tmux.conf"
           fi

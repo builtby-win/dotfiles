@@ -82,8 +82,9 @@ export function installSeshOnLinux(): boolean {
   log.info("Installing sesh...");
   ensureLocalBinInPath();
   const arch = getCommandOutput("uname -m");
-  if (!arch || arch !== "x86_64") {
-    log.warning("sesh automatic install currently only supports x86_64 architecture on Linux");
+  const seshArch = arch === "x86_64" ? "x86_64" : (arch === "aarch64" || arch === "arm64") ? "arm64" : null;
+  if (!seshArch) {
+    log.warning(`sesh automatic install does not support architecture: ${arch ?? "unknown"}`);
     return false;
   }
 
@@ -92,9 +93,8 @@ export function installSeshOnLinux(): boolean {
     log.warning("Failed to detect latest sesh version");
     return false;
   }
-  const version = latestTag.startsWith('v') ? latestTag.substring(1) : latestTag;
 
-  const url = `https://github.com/joshmedeski/sesh/releases/download/${latestTag}/sesh_Linux_x86_64.tar.gz`;
+  const url = `https://github.com/joshmedeski/sesh/releases/download/${latestTag}/sesh_Linux_${seshArch}.tar.gz`;
   const localBin = join(HOME, ".local", "bin");
   if (!existsSync(localBin)) {
     mkdirSync(localBin, { recursive: true });
@@ -262,6 +262,8 @@ export async function installApps(apps: string[]): Promise<string[]> {
 
       if (app.dependencies) {
         for (const dep of app.dependencies) {
+          // xclip is an X11 clipboard utility — skip on macOS (pbcopy is built-in)
+          if (dep === "xclip" && platform === "macos") continue;
           if (!installPackage(dep)) failed.push(`${app.name} dependency ${dep}`);
         }
       }

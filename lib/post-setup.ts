@@ -116,7 +116,7 @@ export function setupTmuxFingersOnLinux(): void {
   if (!existsSync(fingersPath)) return;
 
   const arch = getCommandOutput("uname -m");
-  if (arch !== "x86_64") return;
+  if (arch !== "x86_64" && arch !== "aarch64" && arch !== "arm64") return;
 
   const binaryPath = join(fingersPath, "bin", "tmux-fingers");
   if (existsSync(binaryPath)) return;

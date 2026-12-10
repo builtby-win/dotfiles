@@ -12,17 +12,36 @@ alias ....='cd ../../..'
 alias .....='cd ../../../..'
 alias ......='cd ../../../../../'
 
-# Global aliases (allow usage like `ls .../foo`)
-alias -g ...='../..'
-alias -g ....='../../..'
-alias -g .....='../../../..'
-alias -g ......='../../../../..'
+# Global aliases (zsh only — allow usage like `ls .../foo`)
+if [[ -n "${ZSH_VERSION:-}" ]]; then
+  alias -g ...='../..'
+  alias -g ....='../../..'
+  alias -g .....='../../../..'
+  alias -g ......='../../../../..'
+fi
 
 # Quick shortcuts
 alias -- -='cd -'  # Go to previous directory
 alias fuck="rm -rf"
-# Copy current working directory to clipboard
-alias cwd="pwd | tr -d '\n' | pbcopy"
+# Copy current working directory to clipboard (macOS / Wayland / X11 / WSL)
+cwd() {
+  local dir
+  dir="$(pwd | tr -d '\n')"
+  if command -v pbcopy >/dev/null 2>&1; then
+    printf '%s' "$dir" | pbcopy
+  elif command -v wl-copy >/dev/null 2>&1; then
+    printf '%s' "$dir" | wl-copy
+  elif command -v xclip >/dev/null 2>&1; then
+    printf '%s' "$dir" | xclip -selection clipboard
+  elif command -v xsel >/dev/null 2>&1; then
+    printf '%s' "$dir" | xsel --clipboard --input
+  elif command -v clip.exe >/dev/null 2>&1; then
+    printf '%s' "$dir" | clip.exe
+  else
+    echo "cwd: no clipboard tool found (install pbcopy, wl-copy, xclip, or xsel)" >&2
+    return 1
+  fi
+}
 alias bw=bwbio
 
 # Reload shell config
@@ -192,9 +211,10 @@ tmux() {
   command tmux-smart "$@"
 }
 # Open omp with Muse Spark 1.3 and run /sync-main (extra args forwarded)
-sync() {
+# Named sync-main so it does not shadow the POSIX `sync` command.
+sync-main() {
   command -v omp >/dev/null 2>&1 || {
-    echo "sync: omp is not installed."
+    echo "sync-main: omp is not installed."
     return 1
   }
 

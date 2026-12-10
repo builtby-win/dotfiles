@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -22,8 +26,15 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - name: Check shell syntax
+      - name: Check bash syntax
+        if: runner.os != 'Windows'
         run: |
-          for file in bootstrap.sh bootstrap-linux.sh scripts/*.sh chezmoi/dot_config/tmux/executable_*.sh; do
+          for file in bootstrap.sh bootstrap-linux.sh scripts/*.sh chezmoi/dot_config/tmux/executable_*.sh shell/init.sh shell/aliases.sh shell/functions.sh shell/agents.sh shell/tips.sh; do
             bash -n "$file"
+          done
+      - name: Check zsh syntax
+        if: runner.os == 'macOS'
+        run: |
+          for file in shell/*.sh; do
+            zsh -n "$file"
           done

@@ -145,6 +145,7 @@ export function getAppInstallState(app: App): AppInstallState {
     } else {
       const formulas = getInstalledFormulas();
       for (const dep of app.dependencies) {
+        if (dep === "xclip" && currentPlatform === "macos") continue;
         if (!formulas.has(dep)) {
           return "partial"; // Main app installed, but missing dependencies
         }
