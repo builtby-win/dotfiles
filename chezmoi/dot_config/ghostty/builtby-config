@@ -49,7 +49,7 @@
 # resize-overlay-duration = 4s 200ms
 
 # Font (run `ghostty +list-fonts` to see available fonts)
-font-family = JetBrains Mono
+font-family = JetBrainsMono Nerd Font
 font-size = 18
 
 # Window appearance

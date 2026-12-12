@@ -21,6 +21,16 @@ os.environ["PATH"] = os.pathsep.join(
 # foreground process, title and program status.
 SNAPSHOT_LUA = r"""
 local terminal = "com.superlogical.terminal"
+local shells = { zsh = true, ["-zsh"] = true, bash = true, ["-bash"] = true, fish = true, ["-fish"] = true, sh = true, ["-sh"] = true }
+local function decode_pwd(raw)
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local p = raw:match("^file://[^/]*(/.*)$") or (raw:sub(1, 1) == "/" and raw or nil)
+  if not p then return nil end
+  return (p:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+local function ephemeral(p)
+  return type(p) == "string" and (p == "/tmp" or p:sub(1, 5) == "/tmp/" or p == "/private/tmp" or p:sub(1, 13) == "/private/tmp/" or p:sub(1, 13) == "/var/folders/")
+end
 local out = {}
 for _, s in ipairs(rex.call("session.list").sessions or {}) do
   rex.call("session.attach", { session_id = s.session_id })
@@ -32,8 +42,19 @@ for _, s in ipairs(rex.call("session.list").sessions or {}) do
       for _, b in ipairs(layer.blocks or {}) do
         if b.creator_name == terminal then
           local args = { session_id = s.session_id, block_id = b.block_id }
+          local pwd = decode_pwd((rex.block.call(terminal, "pwd", args) or {}).pwd)
           local proc = rex.block.call(terminal, "process", args) or {}
           local fg = proc.foreground or proc.child or {}
+          local shell_cwd = nil
+          for _, anc in ipairs(proc.ancestors or {}) do
+            if anc.cwd and (shells[anc.name or ""] or shells[anc.argv0 or ""]) then shell_cwd = anc.cwd; break end
+            if anc.cwd and not shell_cwd then shell_cwd = anc.cwd end
+          end
+          local cwd = ((shells[fg.name or ""] or shells[fg.argv0 or ""]) and pwd)
+            or (fg.cwd and not ephemeral(fg.cwd) and fg.cwd)
+            or (pwd and not ephemeral(pwd) and pwd)
+            or (shell_cwd and not ephemeral(shell_cwd) and shell_cwd)
+            or pwd or shell_cwd or fg.cwd
           local status = rex.block.call(terminal, "program_status", args) or {}
           local title = rex.block.call(terminal, "title", args) or {}
           local states = {}
@@ -42,7 +63,7 @@ for _, s in ipairs(rex.call("session.list").sessions or {}) do
           end
           blocks[#blocks + 1] = {
             block_id = b.block_id, label = b.label, focused = b.block_id == w.focused_block_id,
-            cwd = fg.cwd, program = fg.name, title = title.title, states = states,
+            cwd = cwd, program = fg.name, title = title.title, states = states,
           }
         end
       end
