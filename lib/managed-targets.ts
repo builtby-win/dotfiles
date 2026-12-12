@@ -40,7 +40,6 @@ export const CHEZMOI_TARGETS: Record<string, string[]> = {
     ".omp/agent/agents/security-reviewer.md",
     ".omp/agent/agents/sonic.md",
     ".omp/agent/agents/task.md",
-    ".omp/agent/extensions/agy-exec.ts",
     ".omp/agent/extensions/herdr-children.ts",
     ".omp/agent/extensions/herdr-omp-agent-state.ts",
   ],

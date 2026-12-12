@@ -26,4 +26,11 @@ describe("shell/init.sh cleanup", () => {
     expect(content).not.toContain("tmux-smart --root");
     expect(content).not.toContain("new-session -A -s main");
   });
+
+  it("should emit portable OSC 7 directory reports for interactive shells", () => {
+    expect(content).toContain("_builtby_osc7_pwd()");
+    expect(content).toContain("add-zsh-hook chpwd _builtby_osc7_pwd");
+    expect(content).toContain("add-zsh-hook precmd _builtby_osc7_pwd");
+    expect(content).toContain("ord & 0xFF");
+  });
 });

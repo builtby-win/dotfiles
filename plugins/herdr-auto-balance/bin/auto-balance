@@ -43,4 +43,4 @@ if not in_tab:
     sys.exit(0)  # whole tab closed
 target = next((p for p in in_tab if p["focused"]), in_tab[0])["pane_id"]
 os.environ["HERDR_ACTIVE_PANE_ID"] = target
-os.execv(os.path.expanduser("~/.local/bin/herdr-balance-panes"), ["herdr-balance-panes"])
+os.execv(os.path.expanduser("~/.local/bin/herdr-balance-panes"), ["herdr-balance-panes", "--once"])

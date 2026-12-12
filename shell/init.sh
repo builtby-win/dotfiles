@@ -99,3 +99,33 @@ fi
 # unless forced; Ghostty renders Kitty (never Sixel). Harmless outside muxes
 # where omp would auto-detect Kitty anyway.
 export PI_FORCE_IMAGE_PROTOCOL="${PI_FORCE_IMAGE_PROTOCOL:-kitty}"
+
+# OSC 7 working-directory reporting so Rex (`com.superlogical.terminal.pwd`) and
+# other native terminals reliably track `cd` across tabs, splits, and resume.
+if [[ $- == *i* && -t 1 && -z "${INSIDE_EMACS:-}" ]]; then
+  _builtby_osc7_pwd() {
+    local LC_ALL=C pwd_str="$PWD" encoded="" i c ord hex
+    local host="${HOST:-${HOSTNAME:-}}"
+    for (( i = 0; i < ${#pwd_str}; i++ )); do
+      c="${pwd_str:$i:1}"
+      case "$c" in
+        [/._~A-Za-z0-9-]) encoded+="$c" ;;
+        *)
+          printf -v ord '%d' "'$c"
+          printf -v hex '%%%02X' "$(( ord & 0xFF ))"
+          encoded+="$hex"
+          ;;
+      esac
+    done
+    printf '\e]7;file://%s%s\e\\' "$host" "$encoded"
+  }
+
+  if [[ -n "${ZSH_VERSION:-}" ]]; then
+    autoload -Uz add-zsh-hook
+    add-zsh-hook chpwd _builtby_osc7_pwd
+    add-zsh-hook precmd _builtby_osc7_pwd
+  elif [[ -n "${BASH_VERSION:-}" && "${PROMPT_COMMAND:-}" != *"_builtby_osc7_pwd"* ]]; then
+    PROMPT_COMMAND="_builtby_osc7_pwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+    _builtby_osc7_pwd
+  fi
+fi
