@@ -69,6 +69,8 @@ type Binding struct {
 	PRNumber   *int   `json:"pr_number"`
 	Task       string `json:"task,omitempty"`
 	LogPath    string `json:"log_path,omitempty"`
+	Launcher   string `json:"launcher,omitempty"`
+	PaneID     string `json:"pane_id,omitempty"`
 }
 
 type BindingsFile struct {
@@ -113,7 +115,7 @@ func saveBindings(bf BindingsFile) error {
 	return os.Rename(tmp, bindingsPath())
 }
 
-func updateBindingMeta(repo, branch, sessionID, task, logPath string) {
+func updateBindingMeta(repo, branch, sessionID, task, logPath, launcher, paneID string) {
 	bf := loadBindings()
 	changed := false
 	for i := range bf.Bindings {
@@ -125,6 +127,14 @@ func updateBindingMeta(repo, branch, sessionID, task, logPath string) {
 			}
 			if logPath != "" {
 				b.LogPath = logPath
+				changed = true
+			}
+			if launcher != "" {
+				b.Launcher = launcher
+				changed = true
+			}
+			if paneID != "" {
+				b.PaneID = paneID
 				changed = true
 			}
 		}

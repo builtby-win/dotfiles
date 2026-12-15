@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -910,31 +911,186 @@ func newAgentSessionID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+type launchResult struct {
+	Launcher string
+	LogPath  string
+	PaneID   string
+	Warning  string
+}
+
+func agentHarness() string {
+	if h := strings.TrimSpace(os.Getenv("BUTS_AGENT_HARNESS")); h != "" {
+		return h
+	}
+	return "omp"
+}
+
 func (m model) launchAgent(task, branch string) tea.Cmd {
 	repo := m.repo
 	sid := newAgentSessionID()
 	return func() tea.Msg {
-		logPath, err := startAgent(repo, sid, task)
+		res, err := launchAgentProcess(repo, sid, task, branch)
 		if err != nil {
 			return actionDoneMsg{title: "agent launch", output: err.Error(), message: "agent launch failed", err: true}
 		}
 		if branch != "" {
-			upsertBinding(repo, branch, sid, repo, "omp", "active")
-			updateBindingMeta(repo, branch, sid, task, logPath)
+			upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
+			updateBindingMeta(repo, branch, sid, task, res.LogPath, res.Launcher, res.PaneID)
 		}
 		short := sid
 		if len(short) > 8 {
 			short = short[:8]
 		}
-		target := "workspace"
-		if branch != "" {
-			target = branch
+		target := branch
+		if target == "" {
+			target = "workspace"
 		}
-		return actionDoneMsg{
-			message: fmt.Sprintf("launched omp agent %s on %s · log %s", short, target, logPath),
-			reload:  true,
+		msg := fmt.Sprintf("launched %s agent %s on %s", agentHarness(), short, target)
+		switch res.Launcher {
+		case "rex":
+			if res.PaneID != "" {
+				msg += " in rex pane " + shortID(res.PaneID, 16)
+			} else {
+				msg += " in rex"
+			}
+		case "tmux":
+			if res.PaneID != "" {
+				msg += " in tmux pane " + res.PaneID
+			} else {
+				msg += " in tmux"
+			}
+		default:
+			if res.LogPath != "" {
+				msg += " (headless) · log " + res.LogPath
+			}
+		}
+		if res.Warning != "" {
+			msg += " (fallback: " + res.Warning + ")"
+		}
+		return actionDoneMsg{message: msg, reload: true}
+	}
+}
+
+func launchAgentProcess(repo, sessionID, prompt, branch string) (launchResult, error) {
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("BUTS_LAUNCHER")))
+	if mode == "" {
+		mode = "auto"
+	}
+	var warning string
+
+	if mode == "auto" || mode == "rex" {
+		block := os.Getenv("REX_BLOCK")
+		if block != "" {
+			if _, err := resolveExecutable("rex"); err == nil {
+				paneID, lerr := launchAgentRex(repo, sessionID, prompt, branch, block)
+				if lerr == nil {
+					return launchResult{Launcher: "rex", PaneID: paneID}, nil
+				}
+				if mode == "rex" {
+					return launchResult{}, lerr
+				}
+				warning = "rex: " + lerr.Error()
+			} else if mode == "rex" {
+				return launchResult{}, err
+			}
+		} else if mode == "rex" {
+			return launchResult{}, fmt.Errorf("REX_BLOCK is not set")
 		}
 	}
+
+	if mode == "auto" || mode == "tmux" {
+		anchor := os.Getenv("TMUX_PANE")
+		if anchor != "" {
+			if _, err := resolveExecutable("tmux"); err == nil {
+				paneID, lerr := launchAgentTmux(repo, sessionID, prompt, branch, anchor)
+				if lerr == nil {
+					return launchResult{Launcher: "tmux", PaneID: paneID}, nil
+				}
+				if mode == "tmux" {
+					return launchResult{}, lerr
+				}
+				if warning == "" {
+					warning = "tmux: " + lerr.Error()
+				}
+			} else if mode == "tmux" {
+				return launchResult{}, err
+			}
+		} else if mode == "tmux" {
+			return launchResult{}, fmt.Errorf("TMUX_PANE is not set")
+		}
+	}
+
+	if mode == "auto" || mode == "headless" {
+		logPath, err := startAgentHeadless(repo, sessionID, prompt)
+		if err != nil {
+			return launchResult{}, err
+		}
+		return launchResult{Launcher: "headless", LogPath: logPath, Warning: warning}, nil
+	}
+	return launchResult{}, fmt.Errorf("unknown BUTS_LAUNCHER %q (use auto, rex, tmux, headless)", mode)
+}
+
+func launchAgentRex(repo, sessionID, prompt, branch, block string) (string, error) {
+	rexBin, err := resolveExecutable("rex")
+	if err != nil {
+		return "", err
+	}
+	agentHooks, err := resolveExecutable("agent-hooks")
+	if err != nil {
+		return "", err
+	}
+	label := "agent"
+	if branch != "" {
+		label = "agent " + branch
+	}
+	args := []string{
+		"split", "-b", block, "--split=right", "--ratio", "45",
+		"-c", repo, "--label", label, "--keep-open", "--json", "--",
+		agentHooks, "start", "--harness", agentHarness(), "--yolo", prompt, "--", "--session-id=" + sessionID,
+	}
+	out, err := runCmd(repo, rexBin, args...)
+	if err != nil {
+		if msg := strings.TrimSpace(out); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	var res struct {
+		BlockIDs []string `json:"block_ids"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(out)), &res) == nil && len(res.BlockIDs) > 0 {
+		return res.BlockIDs[0], nil
+	}
+	return "", nil
+}
+
+func launchAgentTmux(repo, sessionID, prompt, branch, anchor string) (string, error) {
+	tmuxBin, err := resolveExecutable("tmux")
+	if err != nil {
+		return "", err
+	}
+	agentHooks, err := resolveExecutable("agent-hooks")
+	if err != nil {
+		return "", err
+	}
+	cmdArgs := []string{agentHooks, "start", "--harness", agentHarness(), "--yolo", prompt, "--", "--session-id=" + sessionID}
+	args := []string{"split-window", "-h", "-p", "40", "-P", "-F", "#{pane_id}", "-c", repo, "-t", anchor, shellJoin(cmdArgs)}
+	out, err := runCmd(repo, tmuxBin, args...)
+	if err != nil {
+		if msg := strings.TrimSpace(out); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func shellJoin(args []string) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(parts, " ")
 }
 
 func resolveExecutable(name string) (string, error) {
@@ -950,7 +1106,7 @@ func resolveExecutable(name string) (string, error) {
 	return "", fmt.Errorf("%s not found in PATH", name)
 }
 
-func startAgent(repo, sessionID, prompt string) (string, error) {
+func startAgentHeadless(repo, sessionID, prompt string) (string, error) {
 	logDir := filepath.Join(stateDir(), "logs")
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return "", err
@@ -961,7 +1117,7 @@ func startAgent(repo, sessionID, prompt string) (string, error) {
 		return "", err
 	}
 	fmt.Fprintf(logFile, "=== buts agent %s launched %s\nrepo: %s\nprompt:\n%s\n===\n", sessionID, time.Now().Format(time.RFC3339), repo, prompt)
-	args := []string{"exec", "--harness", "omp", "--yolo", prompt, "--", "--session-id=" + sessionID}
+	args := []string{"exec", "--harness", agentHarness(), "--yolo", prompt, "--", "--session-id=" + sessionID}
 	bin, err := resolveExecutable("agent-hooks")
 	if err != nil {
 		logFile.Close()
@@ -1094,11 +1250,51 @@ func (m model) showSession() (tea.Model, tea.Cmd) {
 		}
 	}
 	data, _ := json.MarshalIndent(s.Binding, "", "  ")
+	lines := strings.Split(string(data), "\n")
+	if s.Binding != nil && s.Binding.LogPath != "" {
+		lines = append(lines, "", "--- log tail ("+s.Binding.LogPath+") ---")
+		if tail, err := readTail(s.Binding.LogPath, 32*1024); err == nil {
+			if strings.TrimSpace(tail) == "" {
+				lines = append(lines, "(empty)")
+			} else {
+				lines = append(lines, strings.Split(strings.TrimRight(tail, "\n"), "\n")...)
+			}
+		} else {
+			lines = append(lines, "log unavailable: "+err.Error())
+		}
+	}
 	m.mode = "detail"
 	m.detailTitle = "session " + s.Key
-	m.detailLines = strings.Split(string(data), "\n")
+	m.detailLines = lines
 	m.detailScroll = 0
 	return m, nil
+}
+
+func readTail(path string, maxBytes int64) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	start := st.Size() - maxBytes
+	if start < 0 {
+		start = 0
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return "", err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return "", err
+	}
+	if start > 0 {
+		return "…" + string(data), nil
+	}
+	return string(data), nil
 }
 
 func (m model) openPR() (tea.Model, tea.Cmd) {
@@ -1641,6 +1837,9 @@ func (m model) viewRight(width, height int) string {
 			if agent == "" && s.Binding != nil {
 				agent = s.Binding.Agent
 			}
+			if s.Binding != nil && s.Binding.Launcher != "" {
+				agent += "/" + s.Binding.Launcher
+			}
 			body = fmt.Sprintf("%s  %s (%s)  %s", s.Key, s.Status, agent, s.Updated)
 		}
 		if selected {
@@ -1678,8 +1877,11 @@ func helpLines() []string {
 		"Commit and agents",
 		"  c               commit all uncommitted changes (prompts for message; targets selected branch)",
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
+		"                  opens interactively in a Rex split (tmux split fallback), else headless;",
 		"                  session is bound to the selected branch and shown under Agent sessions",
 		"  g               launch an omp agent with a custom task prompt (commit, merge branches, etc.)",
+		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
+		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
 		"PRs and cleanup",
 		"  p               create PR for selected branch (but pr new)",
