@@ -28,6 +28,11 @@ var (
 	stCyan     = lipgloss.NewStyle().Foreground(colCyan)
 	stSelected = lipgloss.NewStyle().Bold(true).Background(colSelBg)
 	stPane     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colDim)
+	stTitle    = lipgloss.NewStyle().Bold(true).Foreground(colDim)
+	stTitleHot = lipgloss.NewStyle().Bold(true).Foreground(colCyan)
+	stRule     = lipgloss.NewStyle().Foreground(colDim)
+	stKey      = lipgloss.NewStyle().Bold(true).Foreground(colCyan)
+	stPill     = lipgloss.NewStyle().Padding(0, 1).Bold(true)
 )
 
 const (

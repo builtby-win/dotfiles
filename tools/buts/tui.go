@@ -704,6 +704,16 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focus == "sessions" {
 			return m.showSession()
 		}
+		if m.cursorOnBranch {
+			return m.openPR()
+		}
+	case "h":
+		m.focus = "branches"
+	case "l":
+		if len(m.sessions) > 0 {
+			m.focus = "sessions"
+			m.clampSession()
+		}
 	case "p":
 		return m, m.pullLatest()
 	case "P":
@@ -724,8 +734,6 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.agentCommit()
 	case "A":
 		return m.openAgentPrompt()
-	case "l":
-		return m, m.pullLatest()
 	case "R":
 		return m, m.resolveConflicts()
 	case "x":
@@ -2194,7 +2202,11 @@ func (m model) viewAgentPrompt() string {
 			if insertPos >= 0 && ci == insertPos/wrapW {
 				cursorLine = len(lines)
 			}
-			lines = append(lines, string(ch))
+			lineText := string(ch)
+			if strings.HasPrefix(lineText, "# ") {
+				lineText = stCyan.Bold(true).Render(lineText)
+			}
+			lines = append(lines, lineText)
 		}
 		if lineEnd >= len(r) {
 			break
@@ -2215,41 +2227,46 @@ func (m model) viewAgentPrompt() string {
 	if len(visible) == 0 {
 		visible = []string{"█"}
 	}
-	modeTag, hints := "INSERT", " -- INSERT --  esc normal · ctrl+s/alt+enter launch · ctrl+c quit · enter newline · arrows move"
+	modeTag, modeStyle := "INSERT", stGreen.Bold(true)
+	hints := joinHints(hint("esc", "normal"), hint("ctrl+s", "launch"), hint("ctrl+c", "quit"), stDim.Render("enter newline · arrows move"))
 	if m.promptVimMode == "normal" {
-		modeTag = "NORMAL"
-		hints = " -- NORMAL --  q quit · esc cancel · ctrl+s launch · i/a/o insert · hjkl/w/b move · x/X/D/dd/yy/p · u/^R"
+		modeTag, modeStyle = "NORMAL", stYellow.Bold(true)
+		hints = joinHints(hint("q", "quit"), hint("esc", "cancel"), hint("ctrl+s", "launch"), stDim.Render("i/a/o insert · hjkl/w/b move · x/dd/yy/p edit · u/^R undo"))
 	}
 	if m.promptPending != "" {
-		hints = " " + m.promptPending + " … ·" + strings.TrimSpace(strings.TrimPrefix(hints, " ")) + " "
+		hints = stYellow.Render(" "+m.promptPending+" … ") + stDim.Render("· ") + hints
 	}
-	header := stHeader.Render(fmt.Sprintf(" buts  agent prompt  │  %s  │  %s", baseName(m.repo), modeTag))
+	header := stHeader.Render(" buts") +
+		stDim.Render("  │  agent  │  ") + stBold.Render(baseName(m.repo)) +
+		stDim.Render("  │  ") + modeStyle.Render(modeTag)
 	pane := renderPane("Agent prompt · seeded markdown · ctrl+s launch", visible, w, paneH, true)
-	footer := stDim.Render(truncateANSI(hints, w))
-	return lipgloss.JoinVertical(lipgloss.Left, header, pane, footer)
+	footer := " " + hints
+	return lipgloss.JoinVertical(lipgloss.Left, header, pane, truncateANSI(footer, w))
 }
 
 func (m model) viewHeader(w int) string {
-	left := fmt.Sprintf(" buts  %s  │  target origin/main", baseName(m.repo))
+	left := stHeader.Render(" buts") +
+		stDim.Render("  │  ") + stBold.Render(baseName(m.repo)) +
+		stDim.Render("  │  target ") + stCyan.Render("origin/main")
 	if behind := m.status.UpstreamState.Behind; behind > 0 {
-		left += fmt.Sprintf(" %s%d", symBehind, behind)
+		left += " " + stYellow.Render(fmt.Sprintf("%s%d", symBehind, behind))
 	}
 	word := "branches"
 	if len(m.branches) == 1 {
 		word = "branch"
 	}
-	left += fmt.Sprintf("  │  %d %s", len(m.branches), word)
+	left += stDim.Render(fmt.Sprintf("  │  %d %s", len(m.branches), word))
 	right := ""
 	switch {
 	case m.busy:
-		right = "↻ running… "
+		right = stYellow.Render(" ↻ running… ")
 	case m.refreshing:
-		right = "↻ refreshing… "
+		right = stDim.Render(" ↻ refreshing… ")
 	case !m.lastUpdated.IsZero():
-		right = "✓ updated " + m.lastUpdated.Format("15:04:05") + " "
+		right = stGreen.Render(" ✓ ") + stDim.Render("updated "+m.lastUpdated.Format("15:04:05")+" ")
 	}
-	leftR := stHeader.Render(left)
-	rightR := stDim.Render(right)
+	leftR := left
+	rightR := right
 	gap := w - lipgloss.Width(leftR) - lipgloss.Width(rightR)
 	if gap < 1 {
 		return truncateANSI(leftR, w)
@@ -2262,6 +2279,14 @@ func baseName(path string) string {
 		return path[i+1:]
 	}
 	return path
+}
+
+func hint(key, label string) string {
+	return stKey.Render(key) + " " + stDim.Render(label)
+}
+
+func joinHints(parts ...string) string {
+	return strings.Join(parts, stDim.Render(" · "))
 }
 
 func (m model) viewFooter(w int) string {
@@ -2302,15 +2327,15 @@ func (m model) viewFooter(w int) string {
 		hints = "y confirm · n/esc cancel"
 	default:
 		switch {
-		case w >= 110:
-			hints = "j/k move  gg/G top/bottom  Tab pane  p pull  P PR  m merge  R resolve  c commit  C commit-agent  A agent  x cleanup  ? help  q quit"
+		case w >= 100:
+			hints = joinHints(hint("j/k", "move"), hint("h/l", "pane"), hint("A", "agent"), hint("p", "pull"), hint("P", "PR"), hint("m", "merge"), hint("R", "resolve"), hint("c", "commit"), hint("?", "help"), hint("q", "quit"))
 		case w >= 70:
-			hints = "j/k  Tab  p pull  P PR  m merge  R resolve  A agent  x clean  ? help  q quit"
+			hints = joinHints(hint("j/k", "move"), hint("h/l", "pane"), hint("A", "agent"), hint("p", "pull"), hint("P", "PR"), hint("m", "merge"), hint("?", "help"), hint("q", "quit"))
 		default:
-			hints = "j/k  Tab pane  ? help  q quit"
+			hints = joinHints(hint("?", "help"), hint("q", "quit"))
 		}
 	}
-	line2 := stDim.Render(" " + hints)
+	line2 := " " + hints
 	return lipgloss.JoinVertical(lipgloss.Left, truncateANSI(line1, w), truncateANSI(line2, w))
 }
 
@@ -2342,11 +2367,13 @@ func (m model) viewMain() string {
 func renderPane(title string, lines []string, width, height int, focused bool) string {
 	innerW, innerH := width-2, height-2
 	content := make([]string, 0, innerH)
-	titleStyle := stBold.Foreground(colDim)
+	titleStyle := stTitle
 	if focused {
-		titleStyle = stBold.Foreground(colCyan)
+		titleStyle = stTitleHot
 	}
-	content = append(content, titleStyle.Render(truncateANSI(title, innerW)))
+	titleText := " " + truncateANSI(title, max(1, innerW-4)) + " "
+	fill := max(0, innerW-lipgloss.Width(titleText))
+	content = append(content, titleStyle.Render(titleText)+stRule.Render(strings.Repeat("─", fill)))
 	for _, l := range lines {
 		if len(content) >= innerH {
 			break
@@ -2466,26 +2493,31 @@ func (m model) buildLeftLines(innerW int) []leftLine {
 		}
 		lines = append(lines, l)
 	}
+	addFile := func(prefix string, f FileChange, indent string) {
+		letter, style := changeLetter(f.ChangeType)
+		id := shortID(f.CLIID, 2)
+		plain := fmt.Sprintf("%s%s %s", indent, letter, f.FilePath)
+		styled := stDim.Render(indent) + style.Render(letter) + " " + f.FilePath
+		if id != "" {
+			plain += "  " + id
+			styled += "  " + stDim.Render(id)
+		}
+		add(leftLine{plain: plain, styled: styled, selectable: true, kind: "file", key: f.FilePath, branch: -1})
+	}
+
 	un := m.status.UncommittedChanges
-	suffix := " (no changes)"
+	count := ""
 	if len(un) > 0 {
-		suffix = fmt.Sprintf(" (%d)", len(un))
+		count = fmt.Sprintf("  %d", len(un))
 	}
 	add(leftLine{
-		plain:      "╭┄ @ [uncommitted]" + suffix,
-		styled:     stDim.Render("╭┄ ") + stBold.Render("@ [uncommitted]") + stDim.Render(suffix),
+		plain:      fmt.Sprintf("  %s @ uncommitted%s", symDirty, count),
+		styled:     stDim.Render("  ") + stCyan.Render(symDirty) + " " + stBold.Render("@ uncommitted") + stDim.Render(count),
 		selectable: true, kind: "uncommitted", key: "@", branch: -1,
 	})
 	for _, f := range un {
-		letter, style := changeLetter(f.ChangeType)
-		id := shortID(f.CLIID, 2)
-		add(leftLine{
-			plain:      fmt.Sprintf("┊   %s %s %s", id, letter, f.FilePath),
-			styled:     stDim.Render("┊   ") + stCyan.Render(id) + " " + style.Render(letter) + " " + f.FilePath,
-			selectable: true, kind: "file", key: f.FilePath, branch: -1,
-		})
+		addFile("", f, "    ")
 	}
-	add(leftLine{plain: "┊", styled: stDim.Render("┊"), branch: -1})
 
 	branchRowIndex := func(name string) int {
 		for i, br := range m.branches {
@@ -2496,37 +2528,25 @@ func (m model) buildLeftLines(innerW int) []leftLine {
 		return -1
 	}
 
-	stackCount := 0
 	for si, stack := range m.status.Stacks {
-		if stackCount > 0 {
-			add(leftLine{plain: "┊", styled: stDim.Render("┊"), branch: -1})
-		}
-		stackCount++
+		add(leftLine{plain: "", styled: "", branch: -1})
 		if len(stack.AssignedChanges) > 0 {
 			add(leftLine{
-				plain:      "┊╭┄ @ [uncommitted]",
-				styled:     stDim.Render("┊╭┄ ") + stBold.Render("@ [uncommitted]"),
+				plain:      "  ◇ @ uncommitted (stack)",
+				styled:     stDim.Render("  ") + stCyan.Render("◇") + " " + stBold.Render("@ uncommitted") + stDim.Render(" (stack)"),
 				selectable: true, kind: "assigned", key: fmt.Sprintf("@%d", si), branch: -1,
 			})
 			for _, f := range stack.AssignedChanges {
-				letter, style := changeLetter(f.ChangeType)
-				id := shortID(f.CLIID, 2)
-				add(leftLine{
-					plain:      fmt.Sprintf("┊┊   %s %s %s", id, letter, f.FilePath),
-					styled:     stDim.Render("┊┊   ") + stCyan.Render(id) + " " + style.Render(letter) + " " + f.FilePath,
-					selectable: true, kind: "file", key: f.FilePath, branch: -1,
-				})
+				addFile("  ", f, "      ")
 			}
-			add(leftLine{plain: "┊┊", styled: stDim.Render("┊┊"), branch: -1})
 		}
 		for _, b := range stack.Branches {
 			bIdx := branchRowIndex(b.Name)
-			id := shortID(b.CLIID, 2)
 			pb := m.branchPRBadge(b)
 			cb := ciBadge(b.CI)
 			agentLabel, agentStyle, hasAgents := m.agentBadge(b.Name)
-			plain := fmt.Sprintf("┊╭┄ %s [%s]", id, b.Name)
-			styled := stDim.Render("┊╭┄ ") + stCyan.Render(id) + " " + stBold.Render("["+b.Name+"]")
+			plain := fmt.Sprintf("  ◆ %s", b.Name)
+			styled := stDim.Render("  ") + stCyan.Render("◆") + " " + stBold.Render(b.Name)
 			plain += "  " + pb.sym + " " + pb.label
 			styled += "  " + pb.style.Render(pb.sym+" "+pb.label)
 			if cb.label != "" {
@@ -2538,8 +2558,11 @@ func (m model) buildLeftLines(innerW int) []leftLine {
 				styled += "  " + agentStyle.Render(agentLabel)
 			}
 			if pr := bestPR(m.prs, b.Name); pr != nil && pr.Title != "" {
-				plain += "  " + pr.Title
-				styled += "  " + stDim.Render(pr.Title)
+				title := firstLine(pr.Title)
+				if lipgloss.Width(plain)+2+lipgloss.Width(title) <= innerW {
+					plain += "  " + title
+					styled += "  " + stDim.Render(title)
+				}
 			}
 			add(leftLine{
 				plain: plain, styled: styled, selectable: true,
@@ -2551,45 +2574,49 @@ func (m model) buildLeftLines(innerW int) []leftLine {
 					cid = shortID(c.CommitID, 7)
 				}
 				msg := firstLine(c.Message)
+				plain := fmt.Sprintf("      ● %s  %s", cid, msg)
+				styled := stDim.Render("      ") + stCyan.Render("●") + " " + stDim.Render(cid) + "  " + msg
 				add(leftLine{
-					plain:      fmt.Sprintf("┊●   %s %s", cid, msg),
-					styled:     stDim.Render("┊") + stCyan.Render("●   ") + stCyan.Render(cid) + " " + msg,
+					plain: plain, styled: styled,
 					selectable: true, kind: "commit", key: c.CommitID, branch: bIdx, branchName: b.Name,
 				})
 			}
 			if len(b.Commits) == 0 {
 				add(leftLine{
-					plain: "┊    (no commits)", styled: stDim.Render("┊    (no commits)"),
+					plain: "      ○ no commits", styled: stDim.Render("      ○ no commits"),
 					kind: "note", branch: bIdx, branchName: b.Name,
 				})
 			}
 		}
-		add(leftLine{plain: "├╯", styled: stDim.Render("├╯"), branch: -1})
 	}
 	if mb := m.status.MergeBase; mb != nil && mb.CommitID != "" {
+		add(leftLine{plain: "", styled: "", branch: -1})
 		sha := shortID(mb.CommitID, 7)
 		date := ""
 		if len(mb.CreatedAt) >= 10 {
 			date = mb.CreatedAt[:10]
 		}
 		msg := firstLine(mb.Message)
-		plain := fmt.Sprintf("┴ %s (common base)", sha)
-		styled := stDim.Render("┴ ") + stCyan.Render(sha) + stDim.Render(" (common base)")
+		plain := fmt.Sprintf("  ┴ %s  common base", sha)
+		styled := stDim.Render("  ┴ ") + stCyan.Render(sha) + stDim.Render("  common base")
 		if date != "" {
-			plain += " " + date
-			styled += " " + stDim.Render(date)
+			plain += "  " + date
+			styled += "  " + stDim.Render(date)
 		}
 		if msg != "" {
-			plain += " " + msg
-			styled += " " + msg
+			plain += "  " + msg
+			styled += "  " + stDim.Render(msg)
 		}
 		add(leftLine{plain: plain, styled: styled, kind: "merge", branch: -1})
 	}
 	if len(m.status.Stacks) == 0 && len(m.branches) == 0 {
+		if un == nil {
+			un = []FileChange{}
+		}
 		if m.refreshing && m.lastUpdated.IsZero() {
-			add(leftLine{plain: "loading…", styled: stDim.Render("loading…")})
+			add(leftLine{plain: "  loading…", styled: stDim.Render("  loading…")})
 		} else {
-			add(leftLine{plain: "no applied branches in workspace", styled: stDim.Render("no applied branches in workspace")})
+			add(leftLine{plain: "  ○ no applied branches", styled: stDim.Render("  ") + stDim.Render(symNone+" no applied branches")})
 		}
 	}
 	_ = innerW
@@ -2632,7 +2659,7 @@ func (m model) viewLeft(width, height int) string {
 }
 
 func (m model) viewRight(width, height int) string {
-	innerW := width - 2
+	innerW := width - 3
 	var lines []string
 	br, ok := m.curBranch()
 	if !ok {
@@ -2647,7 +2674,7 @@ func (m model) viewRight(width, height int) string {
 	pr := bestPR(m.prs, name)
 	ci := br.Branch.CI
 
-	lines = append(lines, stBold.Foreground(colCyan).Render(truncateANSI(name, innerW)))
+	lines = append(lines, stTitleHot.Render(truncateANSI(name, innerW)))
 	if pr != nil {
 		pb := prBadge(pr)
 		lines = append(lines, fmt.Sprintf("%s  %s", pb.style.Render(pb.sym+" "+pb.label), stBold.Render(pr.Title)))
@@ -2657,7 +2684,7 @@ func (m model) viewRight(width, height int) string {
 	} else if n := reviewNumber(br.Branch.ReviewID); n > 0 {
 		lines = append(lines, stCyan.Render(fmt.Sprintf("%s #%d  PR state unavailable (gh fetch failed)", symPending, n)))
 	} else {
-		lines = append(lines, stDim.Render(symNone+" no PR yet — press p to create"))
+		lines = append(lines, stDim.Render(symNone+" no PR yet — press P to create"))
 	}
 
 	// badges row
@@ -2687,12 +2714,45 @@ func (m model) viewRight(width, height int) string {
 	lines = append(lines, badges)
 	lines = append(lines, "")
 
+	// Contextual actions.
+	action := func(k, label string) string { return stKey.Render(k) + " " + stDim.Render(label) }
+	var actions []string
+	switch {
+	case pr == nil:
+		actions = append(actions, action("P", "create PR"))
+	case pr.State == "OPEN":
+		actions = append(actions, action("m", "merge"), action("o", "open"))
+	case pr.State == "MERGED":
+		actions = append(actions, action("x", "cleanup"))
+	}
+	actions = append(actions, action("p", "pull"), action("A", "agent"), action("R", "resolve"))
+	lines = append(lines, stTitle.Render("Actions"))
+	row, rowW := "  ", 2
+	for _, a := range actions {
+		aw := lipgloss.Width(a)
+		sep, sepW := "", 0
+		if rowW > 2 {
+			sep, sepW = "   ", 3
+		}
+		if rowW > 2 && rowW+sepW+aw > innerW {
+			lines = append(lines, row)
+			row, rowW = "  ", 2
+			sep, sepW = "", 0
+		}
+		row += sep + a
+		rowW += sepW + aw
+	}
+	if rowW > 2 {
+		lines = append(lines, row)
+	}
+	lines = append(lines, "")
+
 	// agent sessions
 	focusHint := ""
 	if len(m.sessions) > 0 {
-		focusHint = "  [Tab to focus]"
+		focusHint = "  [l/Tab to focus]"
 	}
-	lines = append(lines, stBold.Render(fmt.Sprintf("Agent sessions (%d)", len(m.sessions)))+stDim.Render(focusHint))
+	lines = append(lines, stTitle.Render(fmt.Sprintf("Agent sessions (%d)", len(m.sessions)))+stDim.Render(focusHint))
 	if len(m.sessions) == 0 {
 		lines = append(lines, stDim.Render("  "+symNone+" none — but agentlog skim / buts bind"))
 	}
@@ -2737,7 +2797,10 @@ func (m model) viewRight(width, height int) string {
 	}
 	if len(m.sessions) > 0 {
 		lines = append(lines, "")
-		lines = append(lines, stDim.Render("s detail · a archive · b bind"))
+		lines = append(lines, stKey.Render("s")+stDim.Render(" detail   ")+stKey.Render("a")+stDim.Render(" archive   ")+stKey.Render("b")+stDim.Render(" bind"))
+	}
+	for i := range lines {
+		lines[i] = " " + lines[i]
 	}
 	return renderPane("Details", lines, width, height, m.focus == "sessions")
 }
@@ -2746,11 +2809,11 @@ func helpLines() []string {
 	return []string{
 		"Navigation",
 		"  j/k, arrows     move selection through files, branches, and commits",
-		"                  (or sessions after Tab); PR/merge actions need a branch/commit line",
+		"                  (or sessions after l/Tab); branch actions need a branch/commit line",
+		"  h / l           focus workspace / sessions pane (or Tab to toggle)",
 		"  PgUp/PgDn, ^U/^D scroll one page",
 		"  gg / G          jump to top / bottom (workspace or sessions list)",
-		"  Tab             toggle focus workspace <-> sessions",
-		"  Enter           sessions focus: show selected session detail",
+		"  Enter           sessions: show session detail; workspace: open selected PR in browser",
 		"  r               refresh workspace + PR state (PRs auto-refresh every 30s, rest every 5s)",
 		"",
 		"Commit and agents",
