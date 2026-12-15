@@ -58,6 +58,7 @@ type model struct {
 
 	promptLabel  string
 	promptValue  string
+	promptCursor int
 	promptSubmit func(string) tea.Cmd
 
 	confirmText   string
@@ -495,6 +496,56 @@ func (m *model) confirmWith(text string, action func() tea.Cmd) {
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch m.mode {
+	case "agentinput":
+		m.pendingG = false
+		submit := func() tea.Cmd {
+			m.mode = "normal"
+			if m.promptSubmit == nil {
+				return nil
+			}
+			act := m.promptSubmit
+			m.promptSubmit = nil
+			val := strings.TrimSpace(m.promptValue)
+			m.busy = true
+			return act(val)
+		}
+		switch msg.Type {
+		case tea.KeyRunes:
+			m.insertPromptRunes(msg.Runes)
+		case tea.KeySpace:
+			m.insertPromptRunes([]rune{' '})
+		case tea.KeyEnter:
+			m.insertPromptRunes([]rune{'\n'})
+		case tea.KeyBackspace:
+			m.deletePromptRunes(true)
+		case tea.KeyDelete:
+			m.deletePromptRunes(false)
+		case tea.KeyLeft:
+			m.promptCursor--
+			m.clampPromptCursor()
+		case tea.KeyRight:
+			m.promptCursor++
+			m.clampPromptCursor()
+		case tea.KeyUp:
+			m.movePromptLine(-1)
+		case tea.KeyDown:
+			m.movePromptLine(1)
+		case tea.KeyHome:
+			_, start, _ := m.promptLineBounds()
+			m.promptCursor = start
+		case tea.KeyEnd:
+			_, _, end := m.promptLineBounds()
+			m.promptCursor = end
+		case tea.KeyEsc, tea.KeyCtrlC:
+			m.mode, m.promptSubmit = "normal", nil
+			m.message, m.messageErr = "cancelled", false
+		case tea.KeyCtrlS:
+			return m, submit()
+		}
+		if key == "alt+enter" {
+			return m, submit()
+		}
+		return m, nil
 	case "input":
 		m.pendingG = false
 		switch msg.Type {
@@ -644,7 +695,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "C":
 		return m.agentCommit()
 	case "A":
-		return m.autoAgent()
+		return m.openAgentPrompt()
 	case "l":
 		return m, m.pullLatest()
 	case "R":
@@ -956,9 +1007,101 @@ func (m model) selectedAgentBranch() string {
 	return branch
 }
 
-func (m model) autoAgent() (tea.Model, tea.Cmd) {
+func (m model) openAgentPrompt() (tea.Model, tea.Cmd) {
 	branch := m.selectedAgentBranch()
-	return m, m.launchAgent(buildAutoAgentPrompt(m.repo, branch), branch)
+	m.mode = "agentinput"
+	m.promptLabel = "agent prompt"
+	m.promptValue = buildAgentPromptScaffold(m.repo, branch)
+	m.promptCursor = len([]rune(m.promptValue))
+	m.promptSubmit = func(prompt string) tea.Cmd {
+		if strings.TrimSpace(prompt) == "" {
+			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+		}
+		return m.launchAgent(prompt, branch)
+	}
+	return m, nil
+}
+
+func (m *model) clampPromptCursor() {
+	r := []rune(m.promptValue)
+	if m.promptCursor < 0 {
+		m.promptCursor = 0
+	}
+	if m.promptCursor > len(r) {
+		m.promptCursor = len(r)
+	}
+}
+
+func (m *model) insertPromptRunes(add []rune) {
+	m.clampPromptCursor()
+	r := []rune(m.promptValue)
+	out := make([]rune, 0, len(r)+len(add))
+	out = append(out, r[:m.promptCursor]...)
+	out = append(out, add...)
+	out = append(out, r[m.promptCursor:]...)
+	m.promptValue = string(out)
+	m.promptCursor += len(add)
+}
+
+func (m *model) deletePromptRunes(backspace bool) {
+	m.clampPromptCursor()
+	r := []rune(m.promptValue)
+	if backspace {
+		if m.promptCursor == 0 {
+			return
+		}
+		m.promptCursor--
+	} else if m.promptCursor >= len(r) {
+		return
+	}
+	r = append(r[:m.promptCursor], r[m.promptCursor+1:]...)
+	m.promptValue = string(r)
+}
+
+func (m model) promptLineBounds() (r []rune, start, end int) {
+	r = []rune(m.promptValue)
+	cur := m.promptCursor
+	if cur < 0 {
+		cur = 0
+	}
+	if cur > len(r) {
+		cur = len(r)
+	}
+	start = cur
+	for start > 0 && r[start-1] != '\n' {
+		start--
+	}
+	end = cur
+	for end < len(r) && r[end] != '\n' {
+		end++
+	}
+	return r, start, end
+}
+
+func (m *model) movePromptLine(dir int) {
+	r, start, end := m.promptLineBounds()
+	col := m.promptCursor - start
+	if dir < 0 {
+		if start == 0 {
+			return
+		}
+		prevEnd := start - 1
+		prevStart := prevEnd
+		for prevStart > 0 && r[prevStart-1] != '\n' {
+			prevStart--
+		}
+		m.promptCursor = min(prevStart+col, prevEnd)
+		return
+	}
+	if end >= len(r) {
+		return
+	}
+	nextStart := end + 1
+	nextEnd := nextStart
+	for nextEnd < len(r) && r[nextEnd] != '\n' {
+		nextEnd++
+	}
+	m.promptCursor = min(nextStart+col, nextEnd)
 }
 
 func (m model) resolveConflicts() tea.Cmd {
@@ -1022,19 +1165,16 @@ Steps:
 `, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
 }
 
-func buildAutoAgentPrompt(repo, branch string) string {
+func buildAgentPromptScaffold(repo, branch string) string {
 	return fmt.Sprintf(`You are an autonomous coding agent launched from the buts GitButler TUI in %s.
 
 %s
 
-Task: automatically carry the selected branch/workspace through the full GitButler flow:
-1. Pull latest onto the applied stacks with "but pull"; resolve every conflict using the "but resolve" loop (same rules as conflict resolution).
-2. Commit or regroup any relevant uncommitted changes using "but", placing/stacking them on the right branches and leaving unrelated changes alone.
-3. Ensure the selected branch has an up-to-date PR: push and create/update it with "but pr new <branch> -m '<title>'" (for a stack, publish the top branch with "but pr new <top-branch> -t"). Never use "gh pr create".
-4. If the selected branch's PR is open, mergeable, and checks pass, merge it with "gh pr merge <number> --squash --delete-branch", then run "but pull" to clean up. If it is not ready, leave it open and report the exact blocker.
-5. Finish by running "but status" and reporting branches, commits, PR state, and merge outcome.
+%s%s# Task
+Automate the selected branch/workspace end-to-end: pull latest, resolve conflicts, commit/regroup relevant changes, create/update the PR, and merge it when the PR is open, mergeable, and checks pass.
 
-%s%s`, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
+# Additional instructions
+`, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
 }
 
 func commitAgentPrompt(repo, branch string) string {
@@ -1551,10 +1691,89 @@ func (m model) View() string {
 	if !m.ready {
 		return "loading…"
 	}
+	if m.mode == "agentinput" {
+		return m.viewAgentPrompt()
+	}
 	if m.mode == "detail" || m.mode == "help" {
 		return m.viewOverlay()
 	}
 	return m.viewMain()
+}
+
+func wrapRunes(rs []rune, width int) [][]rune {
+	if width < 1 {
+		width = 1
+	}
+	if len(rs) == 0 {
+		return [][]rune{{}}
+	}
+	var chunks [][]rune
+	for len(rs) > width {
+		chunks = append(chunks, rs[:width])
+		rs = rs[width:]
+	}
+	return append(chunks, rs)
+}
+
+func (m model) viewAgentPrompt() string {
+	w, h := m.width, m.height
+	if w < minW || h < minH {
+		return fmt.Sprintf("terminal too small (need >= %dx%d)", minW, minH)
+	}
+	r := []rune(m.promptValue)
+	cur := m.promptCursor
+	if cur < 0 {
+		cur = 0
+	}
+	if cur > len(r) {
+		cur = len(r)
+	}
+	wrapW := max(8, w-6)
+	var lines []string
+	cursorLine := 0
+	lineStart := 0
+	for lineStart <= len(r) {
+		lineEnd := lineStart
+		for lineEnd < len(r) && r[lineEnd] != '\n' {
+			lineEnd++
+		}
+		lineRunes := append([]rune(nil), r[lineStart:lineEnd]...)
+		insertPos := -1
+		if cur >= lineStart && cur <= lineEnd {
+			insertPos = cur - lineStart
+			lineRunes = append(lineRunes, 0)
+			copy(lineRunes[insertPos+1:], lineRunes[insertPos:])
+			lineRunes[insertPos] = '█'
+		}
+		for ci, ch := range wrapRunes(lineRunes, wrapW) {
+			if insertPos >= 0 && ci == insertPos/wrapW {
+				cursorLine = len(lines)
+			}
+			lines = append(lines, string(ch))
+		}
+		if lineEnd >= len(r) {
+			break
+		}
+		lineStart = lineEnd + 1
+	}
+	paneH := max(3, h-2)
+	visibleH := max(1, paneH-2)
+	start := 0
+	if cursorLine >= visibleH {
+		start = cursorLine - visibleH + 1
+	}
+	if start >= len(lines) {
+		start = max(0, len(lines)-1)
+	}
+	end := min(len(lines), start+visibleH)
+	visible := lines[start:end]
+	if len(visible) == 0 {
+		visible = []string{"█"}
+	}
+	header := stHeader.Render(fmt.Sprintf(" buts  agent prompt  │  %s", baseName(m.repo)))
+	pane := renderPane("Agent prompt · seeded markdown · ctrl+s launch", visible, w, paneH, true)
+	footer := stDim.Render(" ctrl+s/alt+enter launch · esc cancel · enter newline · arrows move · backspace/delete edit")
+	return lipgloss.JoinVertical(lipgloss.Left, header, pane, footer)
 }
 
 func (m model) viewHeader(w int) string {
@@ -1631,9 +1850,9 @@ func (m model) viewFooter(w int) string {
 	default:
 		switch {
 		case w >= 110:
-			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  l pull  m merge  R resolve  c commit  C commit-agent  A auto  x cleanup  ? help  q quit"
+			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  l pull  m merge  R resolve  c commit  C commit-agent  A agent  x cleanup  ? help  q quit"
 		case w >= 70:
-			hints = "j/k  Tab  p PR  l pull  m merge  R resolve  A auto  x clean  ? help  q quit"
+			hints = "j/k  Tab  p PR  l pull  m merge  R resolve  A agent  x clean  ? help  q quit"
 		default:
 			hints = "j/k  Tab pane  ? help  q quit"
 		}
@@ -2086,8 +2305,8 @@ func helpLines() []string {
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
 		"                  opens in a Rex split (tmux split fallback), else headless;",
 		"                  agent groups changes into branches/stacks and binds its but branches",
-		"  A               launch a one-shot auto agent: pull, resolve conflicts, commit, create/update PR,",
-		"                  and merge when the PR is open, mergeable, and checks pass",
+		"  A               open a multiline agent prompt seeded with markdown (branch anchor, GitButler",
+		"                  contract, PR rules, default auto task); ctrl+s/alt+enter launches the agent",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
