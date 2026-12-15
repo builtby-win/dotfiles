@@ -187,63 +187,127 @@ func actionCmd(repo, title, okMsg string, args ...string) tea.Cmd {
 	}
 }
 
+func cleanupOutput(repo, name string, pr *PR, merged bool) []string {
+	var outs []string
+	for _, wt := range loadWorktrees(repo) {
+		if wt.RefName != "refs/heads/"+name {
+			continue
+		}
+		arg := wt.Name
+		if arg == "" {
+			arg = wt.Path
+		}
+		if arg == "" {
+			continue
+		}
+		if wt.Path != "" {
+			dirty, _ := runCmd(wt.Path, "git", "status", "--porcelain")
+			if strings.TrimSpace(dirty) != "" {
+				outs = append(outs, fmt.Sprintf("skip worktree %s: uncommitted changes", arg))
+				continue
+			}
+		}
+		out, err := runCmd(repo, "but", "-C", repo, "worktree", "remove", arg)
+		outs = append(outs, fmt.Sprintf("$ but worktree remove %s\n%s", arg, strings.TrimSpace(out)))
+		if err != nil {
+			outs[len(outs)-1] += "\n" + err.Error()
+		}
+	}
+	if merged {
+		out, err := runCmd(repo, "but", "-C", repo, "pull")
+		outs = append(outs, fmt.Sprintf("$ but -C %s pull\n%s", repo, strings.TrimSpace(out)))
+		if err != nil {
+			outs[len(outs)-1] += "\n" + err.Error()
+		}
+		if st, serr := loadButStatus(repo); serr == nil {
+			if _, stillApplied := findBranchRow(st, name); stillApplied {
+				out2, err2 := runCmd(repo, "but", "-C", repo, "unapply", name)
+				outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out2)))
+				if err2 != nil {
+					outs[len(outs)-1] += "\n" + err2.Error()
+				}
+			}
+		}
+	} else {
+		out, err := runCmd(repo, "but", "-C", repo, "unapply", name)
+		outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out)))
+		if err != nil {
+			outs[len(outs)-1] += "\n" + err.Error()
+		}
+	}
+	if n := archiveBranchBindings(repo, name, pr); n > 0 {
+		outs = append(outs, fmt.Sprintf("archived %d session binding(s) for %s", n, name))
+	}
+	return outs
+}
+
 func cleanupCmd(repo, name string, pr *PR, merged bool) tea.Cmd {
 	return func() tea.Msg {
-		var outs []string
-		for _, wt := range loadWorktrees(repo) {
-			if wt.RefName != "refs/heads/"+name {
-				continue
-			}
-			arg := wt.Name
-			if arg == "" {
-				arg = wt.Path
-			}
-			if arg == "" {
-				continue
-			}
-			if wt.Path != "" {
-				dirty, _ := runCmd(wt.Path, "git", "status", "--porcelain")
-				if strings.TrimSpace(dirty) != "" {
-					outs = append(outs, fmt.Sprintf("skip worktree %s: uncommitted changes", arg))
-					continue
-				}
-			}
-			out, err := runCmd(repo, "but", "-C", repo, "worktree", "remove", arg)
-			outs = append(outs, fmt.Sprintf("$ but worktree remove %s\n%s", arg, strings.TrimSpace(out)))
-			if err != nil {
-				outs[len(outs)-1] += "\n" + err.Error()
-			}
-		}
-		if merged {
-			out, err := runCmd(repo, "but", "-C", repo, "pull")
-			outs = append(outs, fmt.Sprintf("$ but -C %s pull\n%s", repo, strings.TrimSpace(out)))
-			if err != nil {
-				outs[len(outs)-1] += "\n" + err.Error()
-			}
-			if st, serr := loadButStatus(repo); serr == nil {
-				if _, stillApplied := findBranchRow(st, name); stillApplied {
-					out2, err2 := runCmd(repo, "but", "-C", repo, "unapply", name)
-					outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out2)))
-					if err2 != nil {
-						outs[len(outs)-1] += "\n" + err2.Error()
-					}
-				}
-			}
-		} else {
-			out, err := runCmd(repo, "but", "-C", repo, "unapply", name)
-			outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out)))
-			if err != nil {
-				outs[len(outs)-1] += "\n" + err.Error()
-			}
-		}
-		if n := archiveBranchBindings(repo, name, pr); n > 0 {
-			outs = append(outs, fmt.Sprintf("archived %d session binding(s) for %s", n, name))
-		}
 		return actionDoneMsg{
-			title: "cleanup " + name, output: strings.Join(outs, "\n\n"),
+			title: "cleanup " + name, output: strings.Join(cleanupOutput(repo, name, pr, merged), "\n\n"),
 			message: "cleanup done: " + name, reload: true,
 		}
 	}
+}
+
+func mergePRAndCleanupCmd(repo, name string, pr *PR, number int) tea.Cmd {
+	return func() tea.Msg {
+		out, err := runCmd(repo, "gh", "pr", "merge", strconv.Itoa(number), "--squash", "--delete-branch")
+		if err != nil {
+			if strings.TrimSpace(out) == "" {
+				out = err.Error()
+			}
+			return actionDoneMsg{title: fmt.Sprintf("gh pr merge #%d", number), output: out, message: fmt.Sprintf("merge PR #%d failed", number), err: true, reload: true}
+		}
+		outs := []string{fmt.Sprintf("$ gh pr merge %d --squash --delete-branch\n%s", number, strings.TrimSpace(out))}
+		outs = append(outs, cleanupOutput(repo, name, pr, true)...)
+		return actionDoneMsg{
+			title: fmt.Sprintf("merge PR #%d", number), output: strings.Join(outs, "\n\n"),
+			message: fmt.Sprintf("merged PR #%d and cleaned up %s", number, name), reload: true,
+		}
+	}
+}
+
+func mergeLocalAndCleanupCmd(repo, name string, pr *PR) tea.Cmd {
+	return func() tea.Msg {
+		out, err := runCmd(repo, "but", "-C", repo, "merge", name, "--yes")
+		if err != nil {
+			if strings.TrimSpace(out) == "" {
+				out = err.Error()
+			}
+			return actionDoneMsg{title: "but merge " + name, output: out, message: "merge " + name + " failed", err: true, reload: true}
+		}
+		outs := []string{fmt.Sprintf("$ but -C %s merge %s --yes\n%s", repo, name, strings.TrimSpace(out))}
+		outs = append(outs, cleanupOutput(repo, name, pr, true)...)
+		return actionDoneMsg{
+			title: "merge " + name, output: strings.Join(outs, "\n\n"),
+			message: "merged and cleaned up " + name, reload: true,
+		}
+	}
+}
+
+func pruneMergedBranches(repo string) ([]string, int) {
+	prs, err := loadPRs(repo)
+	if err != nil {
+		return nil, 0
+	}
+	st, err := loadButStatus(repo)
+	if err != nil {
+		return nil, 0
+	}
+	var outs []string
+	cleaned := 0
+	for _, stack := range st.Stacks {
+		for _, b := range stack.Branches {
+			pr := bestPR(prs, b.Name)
+			if pr == nil || pr.State != "MERGED" {
+				continue
+			}
+			outs = append(outs, cleanupOutput(repo, b.Name, pr, false)...)
+			cleaned++
+		}
+	}
+	return outs, cleaned
 }
 
 func (m model) Init() tea.Cmd {
@@ -641,6 +705,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.showSession()
 		}
 	case "p":
+		return m, m.pullLatest()
+	case "P":
 		if !m.cursorOnBranch {
 			m.message, m.messageErr = "select a branch or commit line first", false
 			return m, nil
@@ -892,27 +958,26 @@ func (m model) mergePR() (tea.Model, tea.Cmd) {
 	name, pr, repo := br.Branch.Name, bestPR(m.prs, br.Branch.Name), m.repo
 	if pr != nil && pr.State == "OPEN" {
 		if strings.EqualFold(pr.Mergeable, "CONFLICTING") {
-			m.message, m.messageErr = fmt.Sprintf("PR #%d has merge conflicts — press l to pull latest or R to resolve conflicts", pr.Number), false
+			m.message, m.messageErr = fmt.Sprintf("PR #%d has merge conflicts — press p to pull latest or R to resolve conflicts", pr.Number), false
 			return m, nil
 		}
 		n := pr.Number
 		m.confirmWith(
-			fmt.Sprintf("Squash-merge PR #%d (%s) into origin/main? [y/N]", n, name),
+			fmt.Sprintf("Squash-merge PR #%d (%s), then clean up the merged branch? [y/N]", n, name),
 			func() tea.Cmd {
-				return actionCmd(repo, fmt.Sprintf("gh pr merge #%d", n), fmt.Sprintf("merged PR #%d", n),
-					"gh", "pr", "merge", strconv.Itoa(n), "--squash", "--delete-branch")
+				return mergePRAndCleanupCmd(repo, name, pr, n)
 			},
 		)
 		return m, nil
 	}
 	if pr != nil && pr.State == "MERGED" {
-		m.message, m.messageErr = fmt.Sprintf("PR #%d already merged — press x to cleanup", pr.Number), false
-		return m, nil
+		m.busy = true
+		return m, cleanupCmd(repo, name, pr, true)
 	}
 	m.confirmWith(
-		fmt.Sprintf("No PR. Merge %s directly onto target via `but merge`? [y/N]", name),
+		fmt.Sprintf("No PR. Merge %s directly onto target via `but merge`, then clean up? [y/N]", name),
 		func() tea.Cmd {
-			return actionCmd(repo, "but merge "+name, "merged "+name, "but", "-C", repo, "merge", name, "--yes")
+			return mergeLocalAndCleanupCmd(repo, name, pr)
 		},
 	)
 	return m, nil
@@ -1663,7 +1728,14 @@ func (m model) pullLatest() tea.Cmd {
 			conflicts = true
 		}
 		if !conflicts {
-			return actionDoneMsg{title: "but pull", output: out, message: "pulled latest", reload: true}
+			outs := []string{out}
+			cleanOut, cleaned := pruneMergedBranches(repo)
+			outs = append(outs, cleanOut...)
+			message := "pulled latest"
+			if cleaned > 0 {
+				message = fmt.Sprintf("pulled latest — cleaned up %d merged branch(es)", cleaned)
+			}
+			return actionDoneMsg{title: "but pull", output: strings.Join(outs, "\n\n"), message: message, reload: true}
 		}
 		sid := newAgentSessionID()
 		res, lerr := startAgentAndBind(repo, sid, branch, buildResolveConflictsPrompt(repo, branch))
@@ -2231,9 +2303,9 @@ func (m model) viewFooter(w int) string {
 	default:
 		switch {
 		case w >= 110:
-			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  l pull  m merge  R resolve  c commit  C commit-agent  A agent  x cleanup  ? help  q quit"
+			hints = "j/k move  gg/G top/bottom  Tab pane  p pull  P PR  m merge  R resolve  c commit  C commit-agent  A agent  x cleanup  ? help  q quit"
 		case w >= 70:
-			hints = "j/k  Tab  p PR  l pull  m merge  R resolve  A agent  x clean  ? help  q quit"
+			hints = "j/k  Tab  p pull  P PR  m merge  R resolve  A agent  x clean  ? help  q quit"
 		default:
 			hints = "j/k  Tab pane  ? help  q quit"
 		}
@@ -2693,11 +2765,11 @@ func helpLines() []string {
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
 		"PRs and cleanup",
-		"  p               create PR for selected branch automatically (but pr new; auto title/body)",
-		"  l               pull latest (but pull); auto-launches an agent to resolve conflicts if any",
+		"  p               pull latest (but pull); auto-resolves conflicts and cleans up merged branches",
+		"  P               create PR for selected branch automatically (but pr new; auto title/body)",
 		"  R               launch an agent to resolve all GitButler conflicts (but resolve loop)",
-		"  m               merge PR (gh pr merge --squash --delete-branch);",
-		"                  if no PR exists, offers direct `but merge <branch> --yes`",
+		"  m               merge PR (gh pr merge --squash --delete-branch) then auto-cleanup the branch;",
+		"                  if no PR exists, offers direct `but merge <branch> --yes` then cleanup",
 		"  x               cleanup: remove clean worktree, then `but pull` if PR merged",
 		"                  else `but unapply`, and archive session bindings",
 		"  u               unapply selected branch stack",
