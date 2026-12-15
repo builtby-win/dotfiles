@@ -1170,8 +1170,9 @@ func buildAgentPromptScaffold(repo, branch string) string {
 
 %s
 
-%s%s# Task
-Automate the selected branch/workspace end-to-end: pull latest, resolve conflicts, commit/regroup relevant changes, create/update the PR, and merge it when the PR is open, mergeable, and checks pass.
+%s%s
+# Task
+Automate the selected branch/workspace end-to-end: pull latest, resolve conflicts, commit/regroup relevant changes, create/update the PR, and merge it when the PR is open, mergeable, and checks pass. Merge with "gh pr merge <number> --squash --delete-branch", then run "but pull"; if anything is blocked, leave the branch clean and report exactly what remains.
 
 # Additional instructions
 `, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
