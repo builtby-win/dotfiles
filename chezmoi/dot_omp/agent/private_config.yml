@@ -26,18 +26,19 @@ statusLine:
 setupVersion: 3
 modelProviderOrder:
   - anthropic
+  - google-ai-ultra
   - openai-codex
 modelRoles:
   default: anthropic/claude-sonnet-5-5:medium
-  task: google-ai-ultra/gemini-4-carbon:medium
-  plan: anthropic/claude-opus-5.5:high
+  task: google-ai-ultra/gemini-4-hydrogen:medium
+  plan: google-ai-ultra/gemini-4-neon:xhigh
   slow: google-ai-ultra/gemini-4-neon:xhigh
-  advisor: google-ai-ultra/gemini-4-neon:xhigh
-  designer: anthropic/claude-sonnet-5.5:high
+  advisor: openai-codex/gpt-6.3-astra:high
+  designer: openai-codex/gpt-6.3-astra:high
   vision: openai-codex/gpt-6.2-sol:low
-  smol: google-ai-ultra/gemini-4-hydrogen:low
-  tiny: openai-codex/gpt-6-luna:off
-  commit: openai-codex/gpt-6-luna:off
+  smol: commandcode/deepseek/deepseek-v4.1-flash
+  tiny: commandcode/meta/muse-ember-1.1:free
+  commit: commandcode/deepseek/deepseek-v4.1-flash
 steeringMode: all
 autolearn:
   enabled: false
@@ -89,37 +90,46 @@ retry:
   usageReservePct: 10
   fallbackChains:
     default:
+      - google-ai-ultra/gemini-4-neon:low
+      - openai-codex/gpt-6.3-astra:medium
+      - google-ai-ultra/gemini-4-hydrogen:high
       - openai-codex/gpt-6.2-sol:high
-      - anthropic/claude-opus-5.5:high
-      - openai-codex/gpt-6-luna:auto
     slow:
-      - openai-codex/gpt-6.2-sol:low
-      - anthropic/claude-opus-5.5:high
-      - anthropic/claude-sonnet-5.5:high
-      - openai-codex/gpt-6-luna:auto
+      - openai-codex/gpt-6.3-astra:high
+      - anthropic/claude-opus-5-5:high
+      - openai-codex/gpt-6.2-sol:xhigh
     plan:
-      - anthropic/claude-opus-5.5:high
-      - openai-codex/gpt-6.2-sol:high
-      - anthropic/claude-sonnet-5.5:high
-      - openai-codex/gpt-6-luna:auto
+      - openai-codex/gpt-6.3-astra:high
+      - anthropic/claude-opus-5-5:high
+      - openai-codex/gpt-6.2-sol:xhigh
     task:
+      - anthropic/claude-sonnet-5-5:medium
+      - openai-codex/gpt-6.2-sol:medium
+      - openai-codex/gpt-6.3-astra:medium
       - openai-codex/gpt-6-luna:auto
-      - anthropic/claude-sonnet-5.5:medium
-      - openai-codex/gpt-6-luna:auto
+    anthropic/claude-sonnet-5-5:
+      - google-ai-ultra/gemini-4-neon:low
+      - openai-codex/gpt-6.3-astra:medium
       - openai-codex/gpt-6.2-sol:low
     smol:
-      - openai-codex/gpt-6-luna:auto
+      - google-ai-ultra/gemini-3.5-flash-lite:medium
       - openai-codex/gpt-6-luna:auto
       - anthropic/claude-haiku-5-5:auto
-      - openai-codex/gpt-6.2-sol:low
+    google-ai-ultra/gemini-4-neon:
+      - openai-codex/gpt-6.3-astra:high
+      - anthropic/claude-opus-5-5:high
+      - openai-codex/gpt-6.2-sol:high
+    google-ai-ultra/gemini-4-hydrogen:
+      - openai-codex/gpt-6.2-sol:medium
+      - anthropic/claude-sonnet-5-5:medium
+    openai-codex/gpt-6.3-astra:
+      - google-ai-ultra/gemini-4-neon:medium
+      - openai-codex/gpt-6.2-sol:high
     openai-codex/gpt-6.2-sol:
-      - anthropic/claude-opus-5.5:max
+      - google-ai-ultra/gemini-4-hydrogen:low
       - openai-codex/gpt-6-luna:auto
     openai-codex/gpt-6-luna:
-      - anthropic/claude-sonnet-5.5:high
-      - openai-codex/gpt-6.2-sol:low
-    anthropic/claude-sonnet-5.5:
-      - openai-codex/gpt-6-luna:auto
+      - google-ai-ultra/gemini-3.5-flash-lite:low
       - openai-codex/gpt-6.2-sol:low
 tools:
   xdev: false
@@ -159,7 +169,8 @@ magicKeywords:
 recap:
   enabled: false
 advisor:
-  enabled: true
+  # Off by default: enable per session with /advisor on (or launch with --advisor).
+  enabled: false
   syncBacklog: "3"
 goal:
   enabled: true
@@ -176,11 +187,11 @@ task:
   completionProbe: false
   eager: preferred
   agentModelOverrides:
-    reviewer: anthropic/claude-opus-5.5:high
-    security-reviewer: anthropic/claude-opus-5.5:high
-    task: anthropic/claude-sonnet-5.5:medium
+    reviewer: google-ai-ultra/gemini-4-neon:xhigh
+    security-reviewer: google-ai-ultra/gemini-4-neon:xhigh
+    task: google-ai-ultra/gemini-4-hydrogen:medium
     sonic: openai-codex/gpt-6-luna:off
-    scout: google-ai-ultra/gemini-4-hydrogen:low
+    scout: openai-codex/gpt-6.2-sol:low
 disabledExtensions: []
 update:
   auto: true

@@ -76,6 +76,41 @@ quick-terminal-screen = main
 # Forward Shift+Enter as CSI-u so pi/tmux can distinguish it from plain Enter.
 keybind = shift+enter=text:\x1b[13;2u
 
+# Keep Cmd+1..9 available to terminal applications such as Herdr instead of
+# Ghostty's built-in tab switching. Modifier 9 is Command in CSI-u.
+keybind = command+digit_1=csi:49;9u
+keybind = command+digit_2=csi:50;9u
+keybind = command+digit_3=csi:51;9u
+keybind = command+digit_4=csi:52;9u
+keybind = command+digit_5=csi:53;9u
+keybind = command+digit_6=csi:54;9u
+keybind = command+digit_7=csi:55;9u
+keybind = command+digit_8=csi:56;9u
+keybind = command+digit_9=csi:57;9u
+
+# Cmd-key layer for Neovim (F13–F24 bridge).
+# macOS Command never reaches terminal apps on its own, so each combo is
+# forwarded as the byte sequence of a high function key. Those need no
+# Kitty-protocol negotiation, so they survive herdr/tmux/ssh. The nvim side
+# maps F13–F24 back to actions (keymaps.lua, "Cmd-key layer").
+# NOTE: command+f overrides Ghostty's fullscreen toggle (still in the menu).
+keybind = command+shift+p=text:\x1b[1;2P
+keybind = command+shift+o=text:\x1b[1;2Q
+keybind = command+p=text:\x1b[1;2Q
+keybind = command+o=text:\x1b[1;2R
+keybind = command+s=text:\x1b[1;2S
+keybind = command+z=text:\x1b[15;2~
+keybind = command+shift+z=text:\x1b[17;2~
+keybind = command+a=text:\x1b[18;2~
+keybind = command+shift+f=text:\x1b[19;2~
+keybind = command+f=text:\x1b[20;2~
+keybind = command+b=text:\x1b[21;2~
+keybind = command+period=text:\x1b[23;2~
+keybind = command+d=new_split:right
+keybind = command+shift+d=new_split:down
+keybind = command+shift+enter=toggle_split_zoom
+keybind = command+slash=text:\x1f
+
 # Tab navigation
 keybind = ctrl+tab=next_tab
 keybind = ctrl+shift+tab=previous_tab
