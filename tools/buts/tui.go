@@ -949,11 +949,12 @@ func (m model) agentTaskPrompt() (tea.Model, tea.Cmd) {
 	m.mode = "input"
 	m.promptLabel = "agent task"
 	m.promptValue = defaultAgentPrompt(branch, m.uncommittedCount() > 0)
+	repo, hasUncommitted := m.repo, m.uncommittedCount() > 0
 	m.promptSubmit = func(task string) tea.Cmd {
 		if task == "" {
 			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
 		}
-		return m.launchAgent(task, branch)
+		return m.launchAgent(buildAgentTaskPrompt(repo, branch, task, hasUncommitted), branch)
 	}
 	return m, nil
 }
@@ -968,28 +969,76 @@ func (m model) curSession() (SessionEntry, bool) {
 
 func defaultAgentPrompt(branch string, hasUncommitted bool) string {
 	if hasUncommitted {
-		return "Commit all uncommitted changes using the GitButler CLI (`but`), grouping related changes into coherent commits/branches. Do not push or merge unless needed. Finish by running `but status` and report what you committed."
+		return "Commit all uncommitted changes using the GitButler CLI (`but`), grouping related changes into coherent commits/branches and opening PRs for the resulting work."
 	}
 	if branch != "" {
-		return fmt.Sprintf("Review GitButler branch %q and the current workspace. Use `but`/`gh` to merge parallel branches into origin/main as appropriate, resolve conflicts, and clean up safely when merged. Report what changed.", branch)
+		return fmt.Sprintf("Review GitButler branch %q and the current workspace. Use `but` to run checks, resolve conflicts, prepare PRs, and merge/clean up parallel branches as appropriate. Report what changed.", branch)
 	}
-	return "Review the current GitButler workspace and commit/merge/clean up parallel branches as needed using `but`/`gh`. Report what changed."
+	return "Review the current GitButler workspace, make the needed changes, and commit/PR/clean up parallel branches using `but`. Report what changed."
+}
+
+func selectedBranchContext(branch string) string {
+	if branch == "" {
+		return "Branch anchor: no branch is selected; treat this as workspace-level work and choose branch placement yourself."
+	}
+	return fmt.Sprintf("Branch anchor: %q is selected in buts. Treat it as context, not a hard constraint: continue it when the task belongs there, create an independent branch when it is separate work, or stack above it when the change depends on its code.", branch)
+}
+
+func agentBranchPlacementRules(commitAll bool) string {
+	ownership := "- Other agents may share this checkout. Inspect `but status -fv` and `but diff`; commit, amend, or discard only the files/hunks YOU changed. Never bare-commit or run `but discard @`.\n"
+	if commitAll {
+		ownership = "- The user explicitly invoked commit-all, so you are authorized to commit all currently uncommitted changes in this checkout. Inspect them first and do not sweep unrelated edits into the wrong branch/commit.\n"
+	}
+	return fmt.Sprintf(`GitButler contract (non-negotiable):
+- Use the GitButler CLI (but) for every VCS write: commit, amend, branch, stack, move, pick, push, PR, pull, unapply. Never run git add/commit/checkout/push/reset/stash, and never "gh pr create".
+%s- Decide branch placement from dependencies, not habit:
+  * Fix or continuation of the selected branch -> commit on that branch ("but commit -b <branch> -m '<msg>' <ids>").
+  * Independent work -> create/use its own parallel branch ("but commit -b <new-branch> ...").
+  * Work that builds on another branch's code -> stack it above that branch ("but move <new-branch> --above <parent>" or "but branch new <new-branch> --above <parent>" before committing).
+  * If the dependency is ambiguous or "but commit" rejects it, do not force or rewrite code; leave the change uncommitted and report the dependency/conflict.
+- Group related changes into coherent commits and branches with conventional commit messages; never mix unrelated work into one commit.
+- Verify final placement with "but status" and report each branch, its stack parent/children, commits, and PR state.
+`, ownership)
+}
+
+func agentPRRule(allowPR bool) string {
+	if !allowPR {
+		return "- This launch is commit-only: do not push, open PRs, or merge unless the task text explicitly asks.\n"
+	}
+	return "- When the task is complete and checks pass, finish end-to-end: push and open/update PRs with \"but pr new <branch> -m '<title>'\" (for a stack, publish the top branch once with \"but pr new <top-branch> -t\"). \"but pr new\" pushes automatically; do not run a separate push first and never use \"gh pr create\". Do not merge unless the task explicitly asks.\n"
+}
+
+func buildAgentTaskPrompt(repo, branch, task string, hasUncommitted bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are an autonomous coding agent launched from the buts GitButler TUI in %s.\n\n", repo)
+	fmt.Fprintf(&b, "%s\n", selectedBranchContext(branch))
+	fmt.Fprintf(&b, "\nTask:\n%s\n\n", strings.TrimSpace(task))
+	if hasUncommitted {
+		b.WriteString("Note: this checkout already has uncommitted changes. Do not commit unrelated edits unless the task explicitly asks you to.\n\n")
+	}
+	b.WriteString(agentBranchPlacementRules(false))
+	b.WriteString(agentPRRule(true))
+	b.WriteString("Finish by reporting the branch(es), stack placement, commits, and PR URL(s) you created or updated.\n")
+	return b.String()
 }
 
 func commitAgentPrompt(repo, branch string) string {
 	target := ""
 	if branch != "" {
-		target = fmt.Sprintf("Prefer the selected branch %q when placing the commit(s) (for example `but commit -b %s -m <message> <paths>`). ", branch, branch)
+		target = fmt.Sprintf("\nSelected branch anchor: %q. If all of this belongs with that branch, commit there (but commit -b %s -m '<message>' <paths>). If not, create independent parallel branches, or stack a new branch above the selected branch when the change depends on its code.\n", branch, branch)
 	}
 	return fmt.Sprintf(`You were launched from the buts GitButler TUI in %s.
 
-Task: commit ALL currently uncommitted changes in this checkout using the GitButler CLI (`+"`but`"+`), never plain git writes.
-
+Task: commit ALL currently uncommitted changes in this checkout using the GitButler CLI (but), never plain git writes.
+%s
 Steps:
-1. Read AGENTS.md if present. Inspect the workspace with `+"`but status -fv`"+` and `+"`but diff`"+`.
-2. Group related changes into coherent commits. %sCreate parallel branches when changes clearly belong apart; otherwise commit everything together. Do not leave uncommitted changes behind.
-3. Do not push, open PRs, or merge unless the commit workflow requires it.
-4. Finish by running `+"`but status`"+` and report the commit(s) and branch(es) you created.`, repo, target)
+1. Read AGENTS.md if present. Inspect the workspace with "but status -fv" and "but diff".
+2. Group related changes into coherent commits and branches; stack branches when one depends on another. Do not leave uncommitted changes behind, and do not use a branch/stack that would mix unrelated changes.
+3. Do not push, open PRs, or merge unless the task text explicitly asks.
+4. Finish by running "but status" and report the commit(s), branch(es), and stack placement you created.
+
+%s
+%s`, repo, target, agentBranchPlacementRules(true), agentPRRule(false))
 }
 
 func newAgentSessionID() string {
@@ -1986,8 +2035,9 @@ func helpLines() []string {
 		"  c               commit all uncommitted changes (prompts for message; targets selected branch)",
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
 		"                  opens interactively in a Rex split (tmux split fallback), else headless;",
-		"                  session is bound to the selected branch and shown under Agent sessions",
-		"  A               launch an omp agent with a custom task prompt (commit, merge branches, etc.)",
+		"                  agent groups changes into branches/stacks and binds its but branches",
+		"  A               launch an omp agent with a custom task prompt (branch, stack, commit, PR);",
+		"                  selected branch is an anchor; agent creates parallel/stacked branches as deps require",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
