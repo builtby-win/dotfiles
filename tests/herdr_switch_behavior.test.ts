@@ -83,7 +83,7 @@ describe("herdr-switch picker search", () => {
     for (const server of servers) server.kill();
   });
 
-  function runRows(focusTs: Record<string, number> = {}, mode = "--refresh") {
+  function runRows(focusTs: Record<string, number> = {}, mode = "--now") {
     const fixtureDir = mkdtempSync(join(tmpdir(), "herdr-switch-"));
     tempDirs.push(fixtureDir);
 
@@ -116,6 +116,8 @@ describe("herdr-switch picker search", () => {
         XDG_STATE_HOME: join(fixtureDir, "state"),
         HERDR_SOCKET_PATH: socketPath,
         HERDR_BIN_PATH: join(fixtureDir, "no-such-herdr"),
+        HERDR_PANE_ID: "",
+        HERDR_WORKSPACE_ID: "",
       },
     });
     expect(run.stderr).toBe("");
@@ -123,10 +125,14 @@ describe("herdr-switch picker search", () => {
     return run.stdout;
   }
 
-  function filterRows(rows: string, query: string) {
+  function filterRows(rows: string, query: string, deep = false) {
+    // Deep search is what the tab binding switches to: change-nth(2..).
+    const flags = deep
+      ? fzfSearchFlags.map((flag) => (flag.startsWith("--nth=") ? "--nth=2.." : flag))
+      : fzfSearchFlags;
     const result = spawnSync(
       "fzf",
-      ["--delimiter=\t", ...fzfSearchFlags, "--header-lines=1", "--filter", query],
+      ["--delimiter=\t", ...flags, "--header-lines=1", "--filter", query],
       { input: rows, encoding: "utf-8" },
     );
     return result.stdout.split("\n").filter(Boolean);
@@ -136,61 +142,47 @@ describe("herdr-switch picker search", () => {
     return hits.map((hit) => hit.split("\t")[2]);
   }
 
-  it("lists panes with no duplicate workspace rows under a header row", () => {
+  it("lists one pane row per workspace under a header row, after the tools row", () => {
     const rows = runRows().trimEnd().split("\n");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(rows[0]).toContain("WORKSPACE");
-    expect(rows[0]).toContain("CWD");
+    expect(rows[0]).toContain("DETAIL");
+    expect(rows[1].startsWith("action\t__tools__")).toBe(true);
     expect(rows.filter((row) => row.startsWith("pane\t"))).toHaveLength(2);
-    expect(rows.filter((row) => row.startsWith("space\t"))).toHaveLength(0);
   });
 
-  it("lists the most recently active pane first regardless of status", () => {
+  it("lists the most recently focused workspace first regardless of status", () => {
     // wB is done with the HIGHER workspace number (9 vs 1); wA is working.
-    // wB was focused more recently, so last-active must float it above the
-    // working pane: just-finished / parked nested panes stay at the top.
+    // wB was focused more recently, so it floats above the working workspace.
     const now = Date.now() / 1000;
-    const rows = runRows({ "pane:wA:p1": now - 100, "pane:wB:p1": now }).trimEnd().split("\n");
-    expect(rows[1].split("\t")[1]).toBe("wB:p1");
+    const rows = runRows({ "space:wA": now - 100, "space:wB": now }).trimEnd().split("\n");
+    expect(rows[2].split("\t")[1]).toBe("wB:p1");
   });
 
-  it("breaks last-active ties by status before workspace number", () => {
-    // No focus history anywhere: equal last-activity falls through to status,
-    // so working wA outranks done wB despite the higher workspace number.
+  it("breaks focus ties by workspace number", () => {
+    // No focus history anywhere: equal recency falls through to workspace
+    // number, so wA (1) outranks wB (9).
     const rows = runRows().trimEnd().split("\n");
-    expect(rows[1].split("\t")[1]).toBe("wA:p1");
+    expect(rows[2].split("\t")[1]).toBe("wA:p1");
   });
 
   it("finds a workspace by its label", () => {
     expect(workspaceIdsIn(filterRows(runRows(), "import-magic-ios"))).toEqual(["wA"]);
   });
 
-  it("finds a workspace by a folder that only appears in its cwd", () => {
-    // "conductor" is in no label, title or branch; only the cwd column carries
-    // it. This is what the old --with-nth/--nth pairing silently dropped.
+  it("finds a workspace by a folder that only appears in its cwd via deep search", () => {
+    // "conductor" is in no label, title or branch; only the detail column
+    // carries it, so the default workspace-name search must skip it and the
+    // tab-bound deep search (nth 2..) must find it.
     const rows = runRows();
-    expect(workspaceIdsIn(filterRows(rows, "conductor"))).toContain("wB");
+    expect(workspaceIdsIn(filterRows(rows, "conductor"))).toEqual([]);
+    expect(workspaceIdsIn(filterRows(rows, "conductor", true))).toContain("wB");
   });
 
-  it("searches exact substrings so roots outrank worktree copies", () => {
-    // --exact + --scheme=default + --tiebreak=index: matches are contiguous
-    // substrings in input (last-active) order. "dotfiles" hits exactly one
-    // row; fuzzy used to scatter "vientiane" across providence/brazzaville.
-    expect(switchScript).toContain("--exact");
-    expect(switchScript).toContain("--scheme=default");
-    expect(switchScript).toContain("--tiebreak=index");
-  });
-
-  it("offers one workspace row per space via --spaces", () => {
-    const rows = runRows({}, "--spaces").trimEnd().split("\n");
-    expect(rows.filter((row) => row.startsWith("space\t"))).toHaveLength(2);
-    expect(rows.filter((row) => row.startsWith("pane\t"))).toHaveLength(0);
-  });
-
-  it("does not narrow the search below the columns it displays", () => {
-    // --nth resolves against the --with-nth transformed line, so pairing the two
-    // with overlapping ranges removes columns from the search scope.
-    expect(switchScript).toContain("--with-nth=");
-    expect(fzfSearchFlags.some((flag) => flag.startsWith("--nth="))).toBe(false);
+  it("searches workspace names by default and widens on tab", () => {
+    expect(fzfSearchFlags).toContain("--with-nth=4..");
+    expect(fzfSearchFlags).toContain("--nth=2");
+    expect(switchScript).toContain("change-nth(2..)");
+    expect(switchScript).toContain("change-nth(2)");
   });
 });

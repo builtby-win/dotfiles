@@ -14,6 +14,7 @@
       "newWorkspace": ["ctrl+b", "shift+n"],
       "prevSurface": ["ctrl+b", "q"],
       "nextSurface": ["ctrl+b", "e"],
+      "selectWorkspaceByNumber": null,
       "selectSurfaceByNumber": ["ctrl+b", "1"],
       "toggleTerminalCopyMode": ["ctrl+b", "v"],
       "splitRight": ["ctrl+b", "d"],

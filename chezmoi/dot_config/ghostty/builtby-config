@@ -111,6 +111,12 @@ keybind = command+shift+d=new_split:down
 keybind = command+shift+enter=toggle_split_zoom
 keybind = command+slash=text:\x1f
 
+# tmux-style Ctrl+b leader sequences.
+keybind = ctrl+b>d=new_split:right
+keybind = ctrl+b>shift+d=new_split:down
+keybind = ctrl+b>z=toggle_split_zoom
+keybind = ctrl+b>b=equalize_splits
+
 # Tab navigation
 keybind = ctrl+tab=next_tab
 keybind = ctrl+shift+tab=previous_tab
