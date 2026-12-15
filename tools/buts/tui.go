@@ -1,0 +1,1750 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+type branchRow struct {
+	Branch   ButBranch
+	StackIdx int
+	Assigned bool
+}
+
+type model struct {
+	repo string
+
+	status    ButStatus
+	statusErr string
+	prs       map[string][]PR
+	prsErr    string
+	worktrees []Worktree
+	bindings  BindingsFile
+	branches  []branchRow
+
+	branchIdx        int
+	selLine          int
+	cursorOnBranch   bool
+	leftScroll       int
+	selectedName     string
+	sessions         []SessionEntry
+	sessionsByBranch map[string][]SessionEntry
+	sessionIdx       int
+	focus            string
+	lastPRFetch      time.Time
+
+	width, height int
+	ready         bool
+	mode          string // normal | input | confirm | detail | help
+	message       string
+	messageErr    bool
+	refreshing    bool
+	busy          bool
+	lastUpdated   time.Time
+
+	promptLabel  string
+	promptValue  string
+	promptSubmit func(string) tea.Cmd
+
+	confirmText   string
+	confirmAction func() tea.Cmd
+
+	detailTitle  string
+	detailLines  []string
+	detailScroll int
+}
+
+type tickMsg time.Time
+
+type leftLine struct {
+	plain      string
+	styled     string
+	selectable bool
+	kind       string
+	key        string
+	branch     int
+	branchName string
+}
+
+type loadedMsg struct {
+	status           ButStatus
+	statusErr        string
+	prs              map[string][]PR
+	prsErr           string
+	prsFetched       bool
+	worktrees        []Worktree
+	bindings         BindingsFile
+	sessionsByBranch map[string][]SessionEntry
+}
+
+type actionDoneMsg struct {
+	title   string
+	output  string
+	message string
+	err     bool
+	reload  bool
+}
+
+func newModel(repo string) model {
+	return model{
+		repo:             repo,
+		prs:              map[string][]PR{},
+		sessionsByBranch: map[string][]SessionEntry{},
+		focus:            "branches",
+		mode:             "normal",
+		message:          "loading…",
+		bindings:         loadBindings(),
+		refreshing:       true,
+		selLine:          -1,
+	}
+}
+
+func tickCmd() tea.Cmd {
+	return tea.Tick(5*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
+}
+
+func findBranchRow(st ButStatus, name string) (ButBranch, bool) {
+	for _, stack := range st.Stacks {
+		for _, b := range stack.Branches {
+			if b.Name == name {
+				return b, true
+			}
+		}
+	}
+	return ButBranch{}, false
+}
+
+func loadCmd(repo string, fetchPRs bool, cachedPRs map[string][]PR) tea.Cmd {
+	return func() tea.Msg {
+		msg := loadedMsg{
+			prs:              cachedPRs,
+			bindings:         loadBindings(),
+			sessionsByBranch: map[string][]SessionEntry{},
+		}
+		if msg.prs == nil {
+			msg.prs = map[string][]PR{}
+		}
+		st, err := loadButStatus(repo)
+		msg.status = st
+		if err != nil {
+			msg.statusErr = err.Error()
+		}
+		if fetchPRs {
+			if prs, perr := loadPRs(repo); perr == nil {
+				msg.prs = prs
+				msg.prsFetched = true
+			} else {
+				msg.prsErr = perr.Error()
+			}
+		}
+		msg.worktrees = loadWorktrees(repo)
+		for _, stack := range st.Stacks {
+			for _, b := range stack.Branches {
+				msg.sessionsByBranch[b.Name] = combineSessions(repo, b.Name, reviewNumber(b.ReviewID), msg.bindings)
+			}
+		}
+		return msg
+	}
+}
+
+func actionCmd(repo, title, okMsg string, args ...string) tea.Cmd {
+	return func() tea.Msg {
+		out, err := runCmd(repo, args[0], args[1:]...)
+		msg := actionDoneMsg{title: title, output: out, message: okMsg, reload: true}
+		if err != nil {
+			msg.err = true
+			msg.message = okMsg + " — failed"
+			if strings.TrimSpace(out) == "" {
+				msg.output = err.Error()
+			}
+		}
+		return msg
+	}
+}
+
+func cleanupCmd(repo, name string, pr *PR, merged bool) tea.Cmd {
+	return func() tea.Msg {
+		var outs []string
+		for _, wt := range loadWorktrees(repo) {
+			if wt.RefName != "refs/heads/"+name {
+				continue
+			}
+			arg := wt.Name
+			if arg == "" {
+				arg = wt.Path
+			}
+			if arg == "" {
+				continue
+			}
+			if wt.Path != "" {
+				dirty, _ := runCmd(wt.Path, "git", "status", "--porcelain")
+				if strings.TrimSpace(dirty) != "" {
+					outs = append(outs, fmt.Sprintf("skip worktree %s: uncommitted changes", arg))
+					continue
+				}
+			}
+			out, err := runCmd(repo, "but", "-C", repo, "worktree", "remove", arg)
+			outs = append(outs, fmt.Sprintf("$ but worktree remove %s\n%s", arg, strings.TrimSpace(out)))
+			if err != nil {
+				outs[len(outs)-1] += "\n" + err.Error()
+			}
+		}
+		if merged {
+			out, err := runCmd(repo, "but", "-C", repo, "pull")
+			outs = append(outs, fmt.Sprintf("$ but -C %s pull\n%s", repo, strings.TrimSpace(out)))
+			if err != nil {
+				outs[len(outs)-1] += "\n" + err.Error()
+			}
+			if st, serr := loadButStatus(repo); serr == nil {
+				if _, stillApplied := findBranchRow(st, name); stillApplied {
+					out2, err2 := runCmd(repo, "but", "-C", repo, "unapply", name)
+					outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out2)))
+					if err2 != nil {
+						outs[len(outs)-1] += "\n" + err2.Error()
+					}
+				}
+			}
+		} else {
+			out, err := runCmd(repo, "but", "-C", repo, "unapply", name)
+			outs = append(outs, fmt.Sprintf("$ but -C %s unapply %s\n%s", repo, name, strings.TrimSpace(out)))
+			if err != nil {
+				outs[len(outs)-1] += "\n" + err.Error()
+			}
+		}
+		if n := archiveBranchBindings(repo, name, pr); n > 0 {
+			outs = append(outs, fmt.Sprintf("archived %d session binding(s) for %s", n, name))
+		}
+		return actionDoneMsg{
+			title: "cleanup " + name, output: strings.Join(outs, "\n\n"),
+			message: "cleanup done: " + name, reload: true,
+		}
+	}
+}
+
+func (m model) Init() tea.Cmd {
+	return tea.Batch(loadCmd(m.repo, true, nil), tickCmd())
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.ready = true
+		if m.width >= 60 && m.height >= 14 && len(m.branches) > 0 {
+			lines := m.buildLeftLines(max(1, m.leftPaneWidth()-2))
+			if len(lines) > 0 {
+				valid := m.selLine >= 0 && m.selLine < len(lines) && lines[m.selLine].selectable
+				if !valid {
+					target := -1
+					for i, l := range lines {
+						if l.selectable && l.kind == "branch" {
+							target = i
+							break
+						}
+					}
+					if target < 0 {
+						for i, l := range lines {
+							if l.selectable {
+								target = i
+								break
+							}
+						}
+					}
+					if target >= 0 {
+						m.setCursorLine(lines, target)
+						m.leftScroll = max(0, target-3)
+					}
+				}
+				m.ensureLeftCursorVisible(lines)
+			}
+		}
+		return m, nil
+	case tickMsg:
+		cmds := []tea.Cmd{tickCmd()}
+		if m.mode == "normal" && !m.refreshing && !m.busy {
+			m.refreshing = true
+			fetchPRs := m.lastPRFetch.IsZero() || time.Since(m.lastPRFetch) > 30*time.Second
+			cmds = append(cmds, loadCmd(m.repo, fetchPRs, m.prs))
+		}
+		return m, tea.Batch(cmds...)
+	case loadedMsg:
+		return m.applyLoaded(msg), nil
+	case actionDoneMsg:
+		m.busy = false
+		if msg.message != "" {
+			m.message = msg.message
+			m.messageErr = msg.err
+		}
+		if msg.output != "" {
+			m.mode = "detail"
+			m.detailTitle = msg.title
+			m.detailLines = strings.Split(msg.output, "\n")
+			m.detailScroll = 0
+		}
+		if msg.reload {
+			m.refreshing = true
+			return m, loadCmd(m.repo, true, nil)
+		}
+		return m, nil
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+func (m model) applyLoaded(msg loadedMsg) model {
+	var anchorKind, anchorKey, anchorBranch string
+	if m.width > 0 {
+		oldLines := m.buildLeftLines(max(1, m.leftPaneWidth()-2))
+		if m.selLine >= 0 && m.selLine < len(oldLines) {
+			a := oldLines[m.selLine]
+			anchorKind, anchorKey, anchorBranch = a.kind, a.key, a.branchName
+		}
+	}
+
+	m.status, m.statusErr = msg.status, msg.statusErr
+	if msg.prsFetched {
+		m.prs, m.prsErr = msg.prs, msg.prsErr
+		m.lastPRFetch = time.Now()
+	} else if m.prs == nil {
+		m.prs = msg.prs
+	}
+	m.worktrees, m.bindings = msg.worktrees, msg.bindings
+	m.sessionsByBranch = msg.sessionsByBranch
+	if m.sessionsByBranch == nil {
+		m.sessionsByBranch = map[string][]SessionEntry{}
+	}
+
+	prev := m.selectedName
+	m.branches = nil
+	for si, stack := range msg.status.Stacks {
+		for _, b := range stack.Branches {
+			m.branches = append(m.branches, branchRow{Branch: b, StackIdx: si, Assigned: len(stack.AssignedChanges) > 0})
+		}
+	}
+	idx := -1
+	if prev != "" {
+		for i, br := range m.branches {
+			if br.Branch.Name == prev {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx >= 0 {
+		m.branchIdx = idx
+	} else if m.branchIdx >= len(m.branches) {
+		m.branchIdx = max(0, len(m.branches)-1)
+	}
+	if len(m.branches) > 0 {
+		m.selectedName = m.branches[m.branchIdx].Branch.Name
+	} else {
+		m.selectedName = ""
+	}
+
+	wasLoading := m.message == "loading…"
+	m.refreshing = false
+	m.lastUpdated = time.Now()
+	if m.statusErr != "" {
+		m.message, m.messageErr = m.statusErr, true
+	} else if len(m.branches) == 0 {
+		if wasLoading {
+			m.message = "no applied branches in workspace"
+		}
+	} else if wasLoading {
+		m.message, m.messageErr = "", false
+	}
+
+	// Restore cursor onto the same logical line, falling back to its branch
+	// header, then to the first branch header. On first load this lands on the
+	// first branch so PR status is immediately visible.
+	if m.width > 0 {
+		innerW := max(1, m.leftPaneWidth()-2)
+		lines := m.buildLeftLines(innerW)
+		target := -1
+		if anchorKind != "" {
+			for i, l := range lines {
+				if l.selectable && l.kind == anchorKind && l.key == anchorKey {
+					target = i
+					break
+				}
+			}
+		}
+		if target < 0 && anchorBranch != "" {
+			for i, l := range lines {
+				if l.selectable && l.kind == "branch" && l.key == anchorBranch {
+					target = i
+					break
+				}
+			}
+		}
+		if target < 0 {
+			for i, l := range lines {
+				if l.selectable && l.kind == "branch" {
+					target = i
+					break
+				}
+			}
+		}
+		if target < 0 {
+			for i, l := range lines {
+				if l.selectable {
+					target = i
+					break
+				}
+			}
+		}
+		if target >= 0 {
+			m.setCursorLine(lines, target)
+			if anchorKind == "" {
+				m.leftScroll = max(0, target-3)
+			}
+			m.ensureLeftCursorVisible(lines)
+		} else {
+			m.selLine = -1
+			m.cursorOnBranch = false
+			m.sessions = nil
+			m.focus = "branches"
+		}
+	}
+	m.clampSession()
+	return m
+}
+
+func (m *model) clampSession() {
+	if m.sessionIdx >= len(m.sessions) {
+		m.sessionIdx = max(0, len(m.sessions)-1)
+	}
+	if m.sessionIdx < 0 {
+		m.sessionIdx = 0
+	}
+}
+
+func (m model) leftPaneWidth() int {
+	w := m.width
+	if w <= 0 {
+		return 60
+	}
+	lw := w * 58 / 100
+	if lw < 34 {
+		lw = 34
+	}
+	if lw > w-36 {
+		lw = w - 36
+	}
+	if lw < 20 {
+		lw = w / 2
+	}
+	return lw
+}
+
+func (m model) bodyHeight() int {
+	h := m.height - 3
+	if h < 5 {
+		h = 5
+	}
+	return h
+}
+
+func (m model) leftViewportHeight() int {
+	return max(0, m.bodyHeight()-3)
+}
+
+func (m model) rightViewportHeight() int {
+	return max(0, m.bodyHeight()-3)
+}
+
+func (m model) curBranch() (branchRow, bool) {
+	if len(m.branches) == 0 || m.branchIdx < 0 || m.branchIdx >= len(m.branches) {
+		return branchRow{}, false
+	}
+	return m.branches[m.branchIdx], true
+}
+
+func (m *model) confirmWith(text string, action func() tea.Cmd) {
+	m.mode = "confirm"
+	m.confirmText = text
+	m.confirmAction = action
+}
+
+func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch m.mode {
+	case "input":
+		switch msg.Type {
+		case tea.KeyRunes:
+			m.promptValue += string(msg.Runes)
+		case tea.KeySpace:
+			m.promptValue += " "
+		case tea.KeyCtrlU:
+			m.promptValue = ""
+		case tea.KeyBackspace:
+			r := []rune(m.promptValue)
+			if len(r) > 0 {
+				m.promptValue = string(r[:len(r)-1])
+			}
+		case tea.KeyEsc:
+			m.mode, m.message = "normal", "cancelled"
+		case tea.KeyEnter:
+			m.mode = "normal"
+			if m.promptSubmit != nil {
+				act := m.promptSubmit
+				m.promptSubmit = nil
+				val := strings.TrimSpace(m.promptValue)
+				cmd := act(val)
+				m.busy = true
+				return m, cmd
+			}
+		}
+		return m, nil
+	case "confirm":
+		switch msg.String() {
+		case "y", "Y":
+			act := m.confirmAction
+			m.mode, m.confirmAction = "normal", nil
+			if act != nil {
+				m.busy = true
+				return m, act()
+			}
+		case "n", "N", "esc", "ctrl+c":
+			m.mode, m.confirmAction = "normal", nil
+			m.message, m.messageErr = "cancelled", false
+		}
+		return m, nil
+	case "detail", "help":
+		switch msg.String() {
+		case "q", "esc", "enter":
+			m.mode = "normal"
+		case "j", "down":
+			m.detailScroll++
+		case "k", "up":
+			if m.detailScroll > 0 {
+				m.detailScroll--
+			}
+		case " ", "pgdown":
+			m.detailScroll += max(1, m.height-6)
+		case "pgup":
+			m.detailScroll = max(0, m.detailScroll-max(1, m.height-6))
+		case "g", "home":
+			m.detailScroll = 0
+		case "G", "end":
+			m.detailScroll = 1 << 30
+		}
+		return m, nil
+	}
+
+	switch msg.String() {
+	case "ctrl+c", "q":
+		return m, tea.Quit
+	case "up", "k":
+		if m.focus == "sessions" {
+			if m.sessionIdx > 0 {
+				m.sessionIdx--
+			}
+			return m, nil
+		}
+		m.moveLeftCursor(-1)
+	case "down", "j":
+		if m.focus == "sessions" {
+			if m.sessionIdx+1 < len(m.sessions) {
+				m.sessionIdx++
+			}
+			return m, nil
+		}
+		m.moveLeftCursor(1)
+	case "pgup", "ctrl+u":
+		if m.focus == "sessions" {
+			m.sessionIdx = max(0, m.sessionIdx-max(1, m.rightViewportHeight()-2))
+		} else {
+			m.moveLeftCursor(-max(1, m.leftViewportHeight()-2))
+		}
+	case "pgdown", "ctrl+d":
+		if m.focus == "sessions" {
+			m.sessionIdx = min(max(0, len(m.sessions)-1), m.sessionIdx+max(1, m.rightViewportHeight()-2))
+		} else {
+			m.moveLeftCursor(max(1, m.leftViewportHeight()-2))
+		}
+	case "tab":
+		if m.focus == "sessions" {
+			m.focus = "branches"
+		} else if len(m.sessions) > 0 {
+			m.focus = "sessions"
+			m.clampSession()
+		}
+	case "enter":
+		if m.focus == "sessions" {
+			return m.showSession()
+		}
+	case "p":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.createPR()
+	case "m":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.mergePR()
+	case "c":
+		return m.commitAllPrompt()
+	case "C":
+		return m.agentCommit()
+	case "g":
+		return m.agentTaskPrompt()
+	case "x":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.cleanup()
+	case "u":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.unapply()
+	case "a":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.archiveSessions()
+	case "s":
+		return m.showSession()
+	case "b":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.bindSession()
+	case "o":
+		if !m.cursorOnBranch {
+			m.message, m.messageErr = "select a branch or commit line first", false
+			return m, nil
+		}
+		return m.openPR()
+	case "r":
+		m.refreshing = true
+		m.message, m.messageErr = "refreshing…", false
+		return m, loadCmd(m.repo, true, nil)
+	case "?":
+		m.mode = "help"
+		m.detailTitle = "Help"
+		m.detailLines = helpLines()
+		m.detailScroll = 0
+	}
+	return m, nil
+}
+
+func (m *model) setCursorLine(lines []leftLine, idx int) {
+	if idx < 0 || idx >= len(lines) {
+		return
+	}
+	m.selLine = idx
+	l := lines[idx]
+	if l.branch >= 0 && l.branch < len(m.branches) {
+		if m.branchIdx != l.branch {
+			m.branchIdx = l.branch
+			m.sessionIdx = 0
+		}
+		m.cursorOnBranch = true
+		m.selectedName = m.branches[l.branch].Branch.Name
+		m.sessions = m.sessionsByBranch[m.selectedName]
+		m.clampSession()
+		if m.focus == "sessions" && len(m.sessions) == 0 {
+			m.focus = "branches"
+		}
+	} else {
+		m.cursorOnBranch = false
+	}
+}
+
+func (m *model) moveLeftCursor(delta int) {
+	if m.width <= 0 {
+		return
+	}
+	lines := m.buildLeftLines(max(1, m.leftPaneWidth()-2))
+	if len(lines) == 0 {
+		return
+	}
+	cur := m.selLine
+	if cur < 0 || cur >= len(lines) || !lines[cur].selectable {
+		cur = 0
+		if !lines[cur].selectable {
+			cur = nextSelectableLine(lines, cur, 1)
+		}
+		if cur < 0 {
+			return
+		}
+	}
+	step := 1
+	if delta < 0 {
+		step = -1
+	}
+	remaining := delta
+	if remaining < 0 {
+		remaining = -remaining
+	}
+	for remaining > 0 {
+		next := nextSelectableLine(lines, cur, step)
+		if next < 0 {
+			break
+		}
+		cur = next
+		remaining--
+	}
+	m.setCursorLine(lines, cur)
+	m.ensureLeftCursorVisible(lines)
+}
+
+func nextSelectableLine(lines []leftLine, from, step int) int {
+	for i := from + step; i >= 0 && i < len(lines); i += step {
+		if lines[i].selectable {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *model) ensureLeftCursorVisible(lines []leftLine) {
+	port := m.leftViewportHeight()
+	if port <= 0 || len(lines) == 0 {
+		return
+	}
+	if m.selLine < 0 {
+		m.selLine = 0
+	}
+	if m.selLine < m.leftScroll {
+		m.leftScroll = m.selLine
+	}
+	if m.selLine >= m.leftScroll+port {
+		m.leftScroll = m.selLine - port + 1
+	}
+	maxScroll := max(0, len(lines)-port)
+	if m.leftScroll > maxScroll {
+		m.leftScroll = maxScroll
+	}
+	if m.leftScroll < 0 {
+		m.leftScroll = 0
+	}
+}
+
+func (m model) createPR() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name := br.Branch.Name
+	if pr := bestPR(m.prs, name); pr != nil {
+		m.message, m.messageErr = fmt.Sprintf("%s already has PR #%d (%s)", name, pr.Number, strings.ToLower(pr.State)), false
+		return m, nil
+	}
+	defaultTitle := ""
+	if len(br.Branch.Commits) > 0 {
+		defaultTitle = strings.SplitN(br.Branch.Commits[0].Message, "\n", 2)[0]
+	}
+	if defaultTitle == "" {
+		seg := name
+		if i := strings.LastIndex(seg, "/"); i >= 0 {
+			seg = seg[i+1:]
+		}
+		defaultTitle = strings.ReplaceAll(strings.ReplaceAll(seg, "-", " "), "_", " ")
+	}
+	repo := m.repo
+	m.mode = "input"
+	m.promptLabel = "PR title"
+	m.promptValue = defaultTitle
+	m.promptSubmit = func(title string) tea.Cmd {
+		if title == "" {
+			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+		}
+		return actionCmd(repo, "but pr new "+name, "created PR for "+name, "but", "-C", repo, "pr", "new", name, "-m", title)
+	}
+	return m, nil
+}
+
+func (m model) mergePR() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name, pr, repo := br.Branch.Name, bestPR(m.prs, br.Branch.Name), m.repo
+	if pr != nil && pr.State == "OPEN" {
+		n := pr.Number
+		m.confirmWith(
+			fmt.Sprintf("Squash-merge PR #%d (%s) into origin/main? [y/N]", n, name),
+			func() tea.Cmd {
+				return actionCmd(repo, fmt.Sprintf("gh pr merge #%d", n), fmt.Sprintf("merged PR #%d", n),
+					"gh", "pr", "merge", strconv.Itoa(n), "--squash", "--delete-branch")
+			},
+		)
+		return m, nil
+	}
+	if pr != nil && pr.State == "MERGED" {
+		m.message, m.messageErr = fmt.Sprintf("PR #%d already merged — press x to cleanup", pr.Number), false
+		return m, nil
+	}
+	m.confirmWith(
+		fmt.Sprintf("No PR. Merge %s directly onto target via `but merge`? [y/N]", name),
+		func() tea.Cmd {
+			return actionCmd(repo, "but merge "+name, "merged "+name, "but", "-C", repo, "merge", name, "--yes")
+		},
+	)
+	return m, nil
+}
+
+func (m model) commitAllPrompt() (tea.Model, tea.Cmd) {
+	if m.uncommittedCount() == 0 {
+		m.message, m.messageErr = "no uncommitted changes to commit", false
+		return m, nil
+	}
+	repo := m.repo
+	branch := m.selectedName
+	m.mode = "input"
+	m.promptLabel = "commit message"
+	m.promptValue = "wip: commit uncommitted changes"
+	m.promptSubmit = func(msg string) tea.Cmd {
+		if msg == "" {
+			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+		}
+		args := []string{"but", "-C", repo, "commit"}
+		if branch != "" {
+			args = append(args, "-b", branch)
+		}
+		args = append(args, "-m", msg)
+		return actionCmd(repo, "but commit", "committed uncommitted changes", args...)
+	}
+	return m, nil
+}
+
+func (m model) uncommittedCount() int {
+	n := len(m.status.UncommittedChanges)
+	for _, stack := range m.status.Stacks {
+		n += len(stack.AssignedChanges)
+	}
+	return n
+}
+
+func (m model) agentCommit() (tea.Model, tea.Cmd) {
+	if m.uncommittedCount() == 0 {
+		m.message, m.messageErr = "no uncommitted changes — press g to launch an agent with a custom task", false
+		return m, nil
+	}
+	branch := m.selectedName
+	return m, m.launchAgent(commitAgentPrompt(m.repo, branch), branch)
+}
+
+func (m model) agentTaskPrompt() (tea.Model, tea.Cmd) {
+	branch := m.selectedName
+	if m.focus == "sessions" {
+		if s, ok := m.curSession(); ok && s.Binding != nil && s.Binding.Branch != "" {
+			branch = s.Binding.Branch
+		}
+	}
+	m.mode = "input"
+	m.promptLabel = "agent task"
+	m.promptValue = defaultAgentPrompt(branch, m.uncommittedCount() > 0)
+	m.promptSubmit = func(task string) tea.Cmd {
+		if task == "" {
+			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+		}
+		return m.launchAgent(task, branch)
+	}
+	return m, nil
+}
+
+func (m model) curSession() (SessionEntry, bool) {
+	if len(m.sessions) == 0 {
+		return SessionEntry{}, false
+	}
+	idx := min(max(0, m.sessionIdx), len(m.sessions)-1)
+	return m.sessions[idx], true
+}
+
+func defaultAgentPrompt(branch string, hasUncommitted bool) string {
+	if hasUncommitted {
+		return "Commit all uncommitted changes using the GitButler CLI (`but`), grouping related changes into coherent commits/branches. Do not push or merge unless needed. Finish by running `but status` and report what you committed."
+	}
+	if branch != "" {
+		return fmt.Sprintf("Review GitButler branch %q and the current workspace. Use `but`/`gh` to merge parallel branches into origin/main as appropriate, resolve conflicts, and clean up safely when merged. Report what changed.", branch)
+	}
+	return "Review the current GitButler workspace and commit/merge/clean up parallel branches as needed using `but`/`gh`. Report what changed."
+}
+
+func commitAgentPrompt(repo, branch string) string {
+	target := ""
+	if branch != "" {
+		target = fmt.Sprintf("Prefer the selected branch %q when placing the commit(s) (for example `but commit -b %s -m <message> <paths>`). ", branch, branch)
+	}
+	return fmt.Sprintf(`You were launched from the buts GitButler TUI in %s.
+
+Task: commit ALL currently uncommitted changes in this checkout using the GitButler CLI (`+"`but`"+`), never plain git writes.
+
+Steps:
+1. Read AGENTS.md if present. Inspect the workspace with `+"`but status -fv`"+` and `+"`but diff`"+`.
+2. Group related changes into coherent commits. %sCreate parallel branches when changes clearly belong apart; otherwise commit everything together. Do not leave uncommitted changes behind.
+3. Do not push, open PRs, or merge unless the commit workflow requires it.
+4. Finish by running `+"`but status`"+` and report the commit(s) and branch(es) you created.`, repo, target)
+}
+
+func newAgentSessionID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("buts-%d", time.Now().UnixNano())
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func (m model) launchAgent(task, branch string) tea.Cmd {
+	repo := m.repo
+	sid := newAgentSessionID()
+	return func() tea.Msg {
+		logPath, err := startAgent(repo, sid, task)
+		if err != nil {
+			return actionDoneMsg{title: "agent launch", output: err.Error(), message: "agent launch failed", err: true}
+		}
+		if branch != "" {
+			upsertBinding(repo, branch, sid, repo, "omp", "active")
+			updateBindingMeta(repo, branch, sid, task, logPath)
+		}
+		short := sid
+		if len(short) > 8 {
+			short = short[:8]
+		}
+		target := "workspace"
+		if branch != "" {
+			target = branch
+		}
+		return actionDoneMsg{
+			message: fmt.Sprintf("launched omp agent %s on %s · log %s", short, target, logPath),
+			reload:  true,
+		}
+	}
+}
+
+func resolveExecutable(name string) (string, error) {
+	for _, dir := range filepath.SplitList(pathWithExtras()) {
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s not found in PATH", name)
+}
+
+func startAgent(repo, sessionID, prompt string) (string, error) {
+	logDir := filepath.Join(stateDir(), "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return "", err
+	}
+	logPath := filepath.Join(logDir, "agent-"+sessionID+".log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(logFile, "=== buts agent %s launched %s\nrepo: %s\nprompt:\n%s\n===\n", sessionID, time.Now().Format(time.RFC3339), repo, prompt)
+	args := []string{"exec", "--harness", "omp", "--yolo", prompt, "--", "--session-id=" + sessionID}
+	bin, err := resolveExecutable("agent-hooks")
+	if err != nil {
+		logFile.Close()
+		return "", err
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "PATH="+pathWithExtras())
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return "", err
+	}
+	go func() {
+		werr := cmd.Wait()
+		code := 0
+		if werr != nil {
+			if ee, ok := werr.(*exec.ExitError); ok {
+				code = ee.ExitCode()
+			} else {
+				code = -1
+			}
+		}
+		fmt.Fprintf(logFile, "\n=== buts agent %s finished %s exit=%d ===\n", sessionID, time.Now().Format(time.RFC3339), code)
+		_ = logFile.Close()
+		endSessionBindings(sessionID)
+	}()
+	return logPath, nil
+}
+
+func (m model) cleanup() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name, pr, repo := br.Branch.Name, bestPR(m.prs, br.Branch.Name), m.repo
+	merged := pr != nil && pr.State == "MERGED"
+	plan := "remove worktree, `but unapply`, archive sessions"
+	if merged {
+		plan = "remove worktree, `but pull`, archive sessions"
+	}
+	m.confirmWith(fmt.Sprintf("Cleanup %s? (%s) [y/N]", name, plan), func() tea.Cmd {
+		return cleanupCmd(repo, name, pr, merged)
+	})
+	return m, nil
+}
+
+func (m model) unapply() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name, repo := br.Branch.Name, m.repo
+	m.confirmWith(fmt.Sprintf("but unapply %s (removes its whole stack from workspace)? [y/N]", name), func() tea.Cmd {
+		return actionCmd(repo, "but unapply "+name, "unapplied "+name, "but", "-C", repo, "unapply", name)
+	})
+	return m, nil
+}
+
+func (m model) archiveSessions() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name := br.Branch.Name
+	bf := loadBindings()
+	n := 0
+	for _, b := range bf.Bindings {
+		if b.Repo == m.repo && b.Branch == name && b.Status != "archived" {
+			n++
+		}
+	}
+	if n == 0 {
+		m.message, m.messageErr = "no unarchived session bindings for "+name+" (agentlog sessions are read-only)", false
+		return m, nil
+	}
+	pr, repo := bestPR(m.prs, name), m.repo
+	m.confirmWith(fmt.Sprintf("Archive %d session binding(s) for %s? [y/N]", n, name), func() tea.Cmd {
+		return func() tea.Msg {
+			k := archiveBranchBindings(repo, name, pr)
+			return actionDoneMsg{message: fmt.Sprintf("archived %d session binding(s) for %s", k, name), reload: true}
+		}
+	})
+	return m, nil
+}
+
+func (m model) bindSession() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	name, repo := br.Branch.Name, m.repo
+	m.mode = "input"
+	m.promptLabel = "session id to bind"
+	m.promptValue = ""
+	m.promptSubmit = func(sid string) tea.Cmd {
+		if sid == "" {
+			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+		}
+		return func() tea.Msg {
+			upsertBinding(repo, name, sid, repo, "manual", "active")
+			return actionDoneMsg{message: fmt.Sprintf("bound %s -> %s", name, sid), reload: true}
+		}
+	}
+	return m, nil
+}
+
+func (m model) showSession() (tea.Model, tea.Cmd) {
+	if len(m.sessions) == 0 {
+		m.message, m.messageErr = "no sessions to show", false
+		return m, nil
+	}
+	idx := 0
+	if m.focus == "sessions" {
+		idx = m.sessionIdx
+	}
+	idx = min(max(idx, 0), len(m.sessions)-1)
+	s := m.sessions[idx]
+	if s.Source == "agentlog" {
+		repo, key := m.repo, s.Key
+		m.busy = true
+		m.message, m.messageErr = "loading session "+key+"…", false
+		return m, func() tea.Msg {
+			out, err := runCmd(repo, "but", "-C", repo, "agentlog", "show", key, "--limit", "10")
+			if err != nil && strings.TrimSpace(out) == "" {
+				out = err.Error()
+			}
+			return actionDoneMsg{title: "session " + key, output: out, message: ""}
+		}
+	}
+	data, _ := json.MarshalIndent(s.Binding, "", "  ")
+	m.mode = "detail"
+	m.detailTitle = "session " + s.Key
+	m.detailLines = strings.Split(string(data), "\n")
+	m.detailScroll = 0
+	return m, nil
+}
+
+func (m model) openPR() (tea.Model, tea.Cmd) {
+	br, ok := m.curBranch()
+	if !ok {
+		return m, nil
+	}
+	pr := bestPR(m.prs, br.Branch.Name)
+	if pr == nil || pr.URL == "" {
+		m.message, m.messageErr = "no PR URL for this branch", false
+		return m, nil
+	}
+	opener := "open"
+	if runtime.GOOS == "linux" {
+		opener = "xdg-open"
+	}
+	_ = exec.Command(opener, pr.URL).Start()
+	m.message, m.messageErr = "opened "+pr.URL, false
+	return m, nil
+}
+
+// --- view -----------------------------------------------------------------
+
+type badge struct {
+	sym, label string
+	style      lipgloss.Style
+}
+
+func prBadge(pr *PR) badge {
+	if pr == nil {
+		return badge{symNone, "no PR", stDim}
+	}
+	switch pr.State {
+	case "OPEN":
+		if pr.IsDraft {
+			return badge{symPending, fmt.Sprintf("#%d draft", pr.Number), stYellow}
+		}
+		return badge{symOpen, fmt.Sprintf("#%d open", pr.Number), stGreen}
+	case "MERGED":
+		return badge{symMerged, fmt.Sprintf("#%d merged", pr.Number), stMagenta}
+	case "CLOSED":
+		return badge{symClosed, fmt.Sprintf("#%d closed", pr.Number), stRed}
+	}
+	return badge{symNone, fmt.Sprintf("#%d %s", pr.Number, strings.ToLower(pr.State)), stDim}
+}
+
+func ciBadge(ci CI) badge {
+	concl := strings.ToLower(ci.Conclusion)
+	status := strings.ToLower(ci.Status)
+	switch {
+	case concl == "success":
+		return badge{symMerged, "ci pass", stGreen}
+	case concl == "failure" || concl == "timed_out" || concl == "cancelled":
+		return badge{symClosed, "ci fail", stRed}
+	case status == "pending" || status == "running" || status == "in_progress" || concl == "" && status != "" && status != "complete":
+		return badge{symPending, "ci run", stYellow}
+	case status == "":
+		return badge{"·", "", stDim}
+	}
+	return badge{symPending, "ci " + status, stDim}
+}
+
+func (m model) View() string {
+	if !m.ready {
+		return "loading…"
+	}
+	if m.mode == "detail" || m.mode == "help" {
+		return m.viewOverlay()
+	}
+	return m.viewMain()
+}
+
+func (m model) viewHeader(w int) string {
+	left := fmt.Sprintf(" buts  %s  │  target origin/main", baseName(m.repo))
+	if behind := m.status.UpstreamState.Behind; behind > 0 {
+		left += fmt.Sprintf(" %s%d", symBehind, behind)
+	}
+	word := "branches"
+	if len(m.branches) == 1 {
+		word = "branch"
+	}
+	left += fmt.Sprintf("  │  %d %s", len(m.branches), word)
+	right := ""
+	switch {
+	case m.busy:
+		right = "↻ running… "
+	case m.refreshing:
+		right = "↻ refreshing… "
+	case !m.lastUpdated.IsZero():
+		right = "✓ updated " + m.lastUpdated.Format("15:04:05") + " "
+	}
+	leftR := stHeader.Render(left)
+	rightR := stDim.Render(right)
+	gap := w - lipgloss.Width(leftR) - lipgloss.Width(rightR)
+	if gap < 1 {
+		return truncateANSI(leftR, w)
+	}
+	return leftR + strings.Repeat(" ", gap) + rightR
+}
+
+func baseName(path string) string {
+	if i := strings.LastIndex(path, "/"); i >= 0 && i+1 < len(path) {
+		return path[i+1:]
+	}
+	return path
+}
+
+func (m model) viewFooter(w int) string {
+	var line1 string
+	switch m.mode {
+	case "input":
+		line1 = stCyan.Render(" "+m.promptLabel+": ") + m.promptValue + "█"
+	case "confirm":
+		line1 = stYellow.Render(" " + m.confirmText)
+	default:
+		msg := m.message
+		if msg == "" && !m.lastUpdated.IsZero() {
+			open, merged, none := 0, 0, 0
+			for _, br := range m.branches {
+				pr := bestPR(m.prs, br.Branch.Name)
+				switch {
+				case pr == nil:
+					none++
+				case pr.State == "OPEN":
+					open++
+				case pr.State == "MERGED":
+					merged++
+				}
+			}
+			msg = fmt.Sprintf("%d open PR · %d merged · %d no PR", open, merged, none)
+		}
+		style := stDim
+		if m.messageErr {
+			style = stRed
+		}
+		line1 = style.Render(" " + msg)
+	}
+	var hints string
+	switch m.mode {
+	case "input":
+		hints = "enter submit · esc cancel · ctrl+u clear"
+	case "confirm":
+		hints = "y confirm · n/esc cancel"
+	default:
+		hints = "j/k move Tab pane  p PR  m merge  c commit  C agent-commit  g agent  x cleanup  ? help  q quit"
+	}
+	line2 := stDim.Render(" " + hints)
+	return lipgloss.JoinVertical(lipgloss.Left, truncateANSI(line1, w), truncateANSI(line2, w))
+}
+
+func (m model) viewMain() string {
+	w, h := m.width, m.height
+	if w < 60 || h < 14 {
+		return "terminal too small (need >= 60x14)"
+	}
+	header := m.viewHeader(w)
+	footer := m.viewFooter(w)
+	bodyH := h - 3
+	lw := m.leftPaneWidth()
+	rw := w - lw
+	left := m.viewLeft(lw, bodyH)
+	right := m.viewRight(rw, bodyH)
+	body := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+	return lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+}
+
+func renderPane(title string, lines []string, width, height int, focused bool) string {
+	innerW, innerH := width-2, height-2
+	content := make([]string, 0, innerH)
+	titleStyle := stBold.Foreground(colDim)
+	if focused {
+		titleStyle = stBold.Foreground(colCyan)
+	}
+	content = append(content, titleStyle.Render(truncateANSI(title, innerW)))
+	for _, l := range lines {
+		if len(content) >= innerH {
+			break
+		}
+		content = append(content, padRight(l, innerW))
+	}
+	for len(content) < innerH {
+		content = append(content, strings.Repeat(" ", innerW))
+	}
+	style := stPane
+	if focused {
+		style = stPane.BorderForeground(colCyan)
+	}
+	return style.Width(innerW).Height(innerH).Render(strings.Join(content, "\n"))
+}
+
+func shortID(id string, n int) string {
+	if len(id) <= n {
+		return id
+	}
+	return id[:n]
+}
+
+func firstLine(s string) string {
+	return strings.SplitN(s, "\n", 2)[0]
+}
+
+func changeLetter(t string) (string, lipgloss.Style) {
+	switch strings.ToLower(t) {
+	case "added", "a", "new":
+		return "A", stGreen
+	case "deleted", "d", "removed":
+		return "D", stRed
+	case "renamed", "r":
+		return "R", stYellow
+	case "modified", "m", "updated":
+		return "M", stYellow
+	default:
+		if t == "" {
+			return "M", stYellow
+		}
+		return strings.ToUpper(t[:1]), stCyan
+	}
+}
+
+func (m model) branchPRBadge(b ButBranch) badge {
+	if pr := bestPR(m.prs, b.Name); pr != nil {
+		return prBadge(pr)
+	}
+	if n := reviewNumber(b.ReviewID); n > 0 {
+		return badge{symPending, fmt.Sprintf("#%d state?", n), stCyan}
+	}
+	return badge{symNone, "no PR", stDim}
+}
+
+func (m model) agentBadge(branch string) (string, lipgloss.Style, bool) {
+	sessions := m.sessionsByBranch[branch]
+	if len(sessions) == 0 {
+		return "", stDim, false
+	}
+	active := 0
+	var names []string
+	seen := map[string]bool{}
+	unknownActive := 0
+	for _, s := range sessions {
+		isActive := s.Status == "active" || s.Status == "running" || s.Status == "recording" || s.Status == ""
+		if isActive {
+			active++
+		}
+		agent := s.Agent
+		if agent == "" && s.Binding != nil {
+			agent = s.Binding.Agent
+		}
+		if agent == "" || agent == "manual" || agent == "unknown" {
+			if isActive {
+				unknownActive++
+			}
+			continue
+		}
+		if !seen[agent] {
+			seen[agent] = true
+			names = append(names, agent)
+		}
+	}
+	var label string
+	if len(names) > 0 {
+		label = strings.Join(names[:min(2, len(names))], ",")
+		if len(names) > 2 {
+			label += fmt.Sprintf("+%d", len(names)-2)
+		}
+		if len(sessions) > len(names) {
+			label += fmt.Sprintf(" ×%d", len(sessions))
+		}
+	} else {
+		n := max(active, 1)
+		word := "agent"
+		if len(sessions) > 1 || n > 1 || unknownActive > 1 {
+			word = "agents"
+		}
+		if active == 0 {
+			n = len(sessions)
+		}
+		label = fmt.Sprintf("%d %s", n, word)
+	}
+	style := stDim
+	if active > 0 {
+		style = stGreen
+	}
+	return "agents: " + label, style, true
+}
+
+func (m model) buildLeftLines(innerW int) []leftLine {
+	var lines []leftLine
+	add := func(l leftLine) {
+		if l.styled == "" {
+			l.styled = l.plain
+		}
+		lines = append(lines, l)
+	}
+	un := m.status.UncommittedChanges
+	suffix := " (no changes)"
+	if len(un) > 0 {
+		suffix = fmt.Sprintf(" (%d)", len(un))
+	}
+	add(leftLine{
+		plain:      "╭┄ @ [uncommitted]" + suffix,
+		styled:     stDim.Render("╭┄ ") + stBold.Render("@ [uncommitted]") + stDim.Render(suffix),
+		selectable: true, kind: "uncommitted", key: "@", branch: -1,
+	})
+	for _, f := range un {
+		letter, style := changeLetter(f.ChangeType)
+		id := shortID(f.CLIID, 2)
+		add(leftLine{
+			plain:      fmt.Sprintf("┊   %s %s %s", id, letter, f.FilePath),
+			styled:     stDim.Render("┊   ") + stCyan.Render(id) + " " + style.Render(letter) + " " + f.FilePath,
+			selectable: true, kind: "file", key: f.FilePath, branch: -1,
+		})
+	}
+	add(leftLine{plain: "┊", styled: stDim.Render("┊"), branch: -1})
+
+	branchRowIndex := func(name string) int {
+		for i, br := range m.branches {
+			if br.Branch.Name == name {
+				return i
+			}
+		}
+		return -1
+	}
+
+	stackCount := 0
+	for si, stack := range m.status.Stacks {
+		if stackCount > 0 {
+			add(leftLine{plain: "┊", styled: stDim.Render("┊"), branch: -1})
+		}
+		stackCount++
+		if len(stack.AssignedChanges) > 0 {
+			add(leftLine{
+				plain:      "┊╭┄ @ [uncommitted]",
+				styled:     stDim.Render("┊╭┄ ") + stBold.Render("@ [uncommitted]"),
+				selectable: true, kind: "assigned", key: fmt.Sprintf("@%d", si), branch: -1,
+			})
+			for _, f := range stack.AssignedChanges {
+				letter, style := changeLetter(f.ChangeType)
+				id := shortID(f.CLIID, 2)
+				add(leftLine{
+					plain:      fmt.Sprintf("┊┊   %s %s %s", id, letter, f.FilePath),
+					styled:     stDim.Render("┊┊   ") + stCyan.Render(id) + " " + style.Render(letter) + " " + f.FilePath,
+					selectable: true, kind: "file", key: f.FilePath, branch: -1,
+				})
+			}
+			add(leftLine{plain: "┊┊", styled: stDim.Render("┊┊"), branch: -1})
+		}
+		for _, b := range stack.Branches {
+			bIdx := branchRowIndex(b.Name)
+			id := shortID(b.CLIID, 2)
+			pb := m.branchPRBadge(b)
+			cb := ciBadge(b.CI)
+			agentLabel, agentStyle, hasAgents := m.agentBadge(b.Name)
+			plain := fmt.Sprintf("┊╭┄ %s [%s]", id, b.Name)
+			styled := stDim.Render("┊╭┄ ") + stCyan.Render(id) + " " + stBold.Render("["+b.Name+"]")
+			plain += "  " + pb.sym + " " + pb.label
+			styled += "  " + pb.style.Render(pb.sym+" "+pb.label)
+			if cb.label != "" {
+				plain += "  " + cb.sym + " " + cb.label
+				styled += "  " + cb.style.Render(cb.sym+" "+cb.label)
+			}
+			if hasAgents {
+				plain += "  " + agentLabel
+				styled += "  " + agentStyle.Render(agentLabel)
+			}
+			if pr := bestPR(m.prs, b.Name); pr != nil && pr.Title != "" {
+				plain += "  " + pr.Title
+				styled += "  " + stDim.Render(pr.Title)
+			}
+			add(leftLine{
+				plain: plain, styled: styled, selectable: true,
+				kind: "branch", key: b.Name, branch: bIdx, branchName: b.Name,
+			})
+			for _, c := range b.Commits {
+				cid := shortID(c.CLIID, 3)
+				if cid == "" {
+					cid = shortID(c.CommitID, 7)
+				}
+				msg := firstLine(c.Message)
+				add(leftLine{
+					plain:      fmt.Sprintf("┊●   %s %s", cid, msg),
+					styled:     stDim.Render("┊") + stCyan.Render("●   ") + stCyan.Render(cid) + " " + msg,
+					selectable: true, kind: "commit", key: c.CommitID, branch: bIdx, branchName: b.Name,
+				})
+			}
+			if len(b.Commits) == 0 {
+				add(leftLine{
+					plain: "┊    (no commits)", styled: stDim.Render("┊    (no commits)"),
+					kind: "note", branch: bIdx, branchName: b.Name,
+				})
+			}
+		}
+		add(leftLine{plain: "├╯", styled: stDim.Render("├╯"), branch: -1})
+	}
+	if mb := m.status.MergeBase; mb != nil && mb.CommitID != "" {
+		sha := shortID(mb.CommitID, 7)
+		date := ""
+		if len(mb.CreatedAt) >= 10 {
+			date = mb.CreatedAt[:10]
+		}
+		msg := firstLine(mb.Message)
+		plain := fmt.Sprintf("┴ %s (common base)", sha)
+		styled := stDim.Render("┴ ") + stCyan.Render(sha) + stDim.Render(" (common base)")
+		if date != "" {
+			plain += " " + date
+			styled += " " + stDim.Render(date)
+		}
+		if msg != "" {
+			plain += " " + msg
+			styled += " " + msg
+		}
+		add(leftLine{plain: plain, styled: styled, kind: "merge", branch: -1})
+	}
+	if len(m.status.Stacks) == 0 && len(m.branches) == 0 {
+		if m.refreshing && m.lastUpdated.IsZero() {
+			add(leftLine{plain: "loading…", styled: stDim.Render("loading…")})
+		} else {
+			add(leftLine{plain: "no applied branches in workspace", styled: stDim.Render("no applied branches in workspace")})
+		}
+	}
+	_ = innerW
+	return lines
+}
+
+func (m model) viewLeft(width, height int) string {
+	innerW := width - 2
+	lines := m.buildLeftLines(innerW)
+	port := max(1, height-3)
+	scroll := m.leftScroll
+	maxScroll := max(0, len(lines)-port)
+	if scroll > maxScroll {
+		scroll = maxScroll
+	}
+	if scroll < 0 {
+		scroll = 0
+	}
+	end := min(len(lines), scroll+port)
+	rendered := make([]string, 0, port)
+	for i := scroll; i < end; i++ {
+		l := lines[i]
+		if i == m.selLine && l.selectable && m.focus == "branches" {
+			rendered = append(rendered, stSelected.Render(padRight(l.plain, innerW)))
+		} else {
+			rendered = append(rendered, padRight(l.styled, innerW))
+		}
+	}
+	title := "Workspace"
+	if n := len(m.status.UncommittedChanges); n > 0 {
+		title = fmt.Sprintf("Workspace  %d uncommitted", n)
+	}
+	if scroll > 0 {
+		title += " ↑"
+	}
+	if end < len(lines) {
+		title += " ↓"
+	}
+	return renderPane(title, rendered, width, height, m.focus == "branches")
+}
+
+func (m model) viewRight(width, height int) string {
+	innerW := width - 2
+	var lines []string
+	br, ok := m.curBranch()
+	if !ok {
+		text := "No branch selected."
+		if m.refreshing && m.lastUpdated.IsZero() {
+			text = "loading…"
+		}
+		lines = append(lines, stDim.Render(text))
+		return renderPane("Details", lines, width, height, m.focus == "sessions")
+	}
+	name := br.Branch.Name
+	pr := bestPR(m.prs, name)
+	ci := br.Branch.CI
+
+	lines = append(lines, stBold.Foreground(colCyan).Render(truncateANSI(name, innerW)))
+	if pr != nil {
+		pb := prBadge(pr)
+		lines = append(lines, fmt.Sprintf("%s  %s", pb.style.Render(pb.sym+" "+pb.label), stBold.Render(pr.Title)))
+		if pr.URL != "" {
+			lines = append(lines, stDim.Render(truncateANSI("  "+pr.URL, innerW)))
+		}
+	} else if n := reviewNumber(br.Branch.ReviewID); n > 0 {
+		lines = append(lines, stCyan.Render(fmt.Sprintf("%s #%d  PR state unavailable (gh fetch failed)", symPending, n)))
+	} else {
+		lines = append(lines, stDim.Render(symNone+" no PR yet — press p to create"))
+	}
+
+	// badges row
+	cb := ciBadge(ci)
+	badges := cb.style.Render(cb.sym + " " + cb.label)
+	if cb.label == "" {
+		badges = stDim.Render("· ci none")
+	}
+	if ci.Conclusion == "failure" && len(ci.FailingCheckTitles) > 0 {
+		badges += stRed.Render(" (" + ci.FailingCheckTitles[0] + ")")
+	}
+	if pr != nil {
+		switch strings.ToUpper(pr.Mergeable) {
+		case "MERGEABLE":
+			badges += "  " + stGreen.Render(symMerged+" mergeable")
+		case "CONFLICTING":
+			badges += "  " + stRed.Render(symConflict+" conflicts")
+		case "UNKNOWN":
+			badges += "  " + stDim.Render(symPending+" merge: unknown")
+		}
+	}
+	if br.Assigned {
+		badges += "  " + stYellow.Render(symDirty+" uncommitted")
+	} else {
+		badges += "  " + stGreen.Render(symMerged+" clean")
+	}
+	lines = append(lines, badges)
+	lines = append(lines, "")
+
+	// agent sessions
+	focusHint := ""
+	if len(m.sessions) > 0 {
+		focusHint = "  [Tab to focus]"
+	}
+	lines = append(lines, stBold.Render(fmt.Sprintf("Agent sessions (%d)", len(m.sessions)))+stDim.Render(focusHint))
+	if len(m.sessions) == 0 {
+		lines = append(lines, stDim.Render("  "+symNone+" none — but agentlog skim / buts bind"))
+	}
+	for i, s := range m.sessions {
+		selected := m.focus == "sessions" && i == m.sessionIdx
+		sym, style := symPending, stDim
+		switch s.Status {
+		case "active":
+			sym, style = symOpen, stGreen
+		case "ended", "archived":
+			sym, style = symNone, stDim
+		default:
+			sym, style = symOpen, stCyan
+		}
+		var body string
+		if s.Source == "agentlog" {
+			body = fmt.Sprintf("%s  %s  %dt/%dr  %s", s.Key, s.Status, s.Turns, s.Records, s.Updated)
+		} else {
+			agent := s.Agent
+			if agent == "" && s.Binding != nil {
+				agent = s.Binding.Agent
+			}
+			body = fmt.Sprintf("%s  %s (%s)  %s", s.Key, s.Status, agent, s.Updated)
+		}
+		if selected {
+			lines = append(lines, stSelected.Render(padRight(symArrow+" "+body, innerW)))
+		} else {
+			lines = append(lines, style.Render(sym+" ")+"  "+padRight(body, innerW-4))
+		}
+		if s.Binding != nil && s.Binding.Task != "" {
+			task := strings.ReplaceAll(strings.ReplaceAll(s.Binding.Task, "\n", " "), "\t", " ")
+			lines = append(lines, stDim.Render(truncateANSI("      task: "+task, innerW)))
+		}
+		for _, pv := range s.Previews {
+			pv = strings.ReplaceAll(pv, "\n", " ")
+			lines = append(lines, stDim.Render(truncateANSI("      "+pv, innerW)))
+			break
+		}
+	}
+	if len(m.sessions) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, stDim.Render("s detail · a archive · b bind"))
+	}
+	return renderPane("Details", lines, width, height, m.focus == "sessions")
+}
+
+func helpLines() []string {
+	return []string{
+		"Navigation",
+		"  j/k, arrows     move selection through files, branches, and commits",
+		"                  (or sessions after Tab); PR/merge actions need a branch/commit line",
+		"  PgUp/PgDn, ^U/^D scroll one page",
+		"  Tab             toggle focus workspace <-> sessions",
+		"  Enter           sessions focus: show selected session detail",
+		"  r               refresh workspace + PR state (PRs auto-refresh every 30s, rest every 5s)",
+		"",
+		"Commit and agents",
+		"  c               commit all uncommitted changes (prompts for message; targets selected branch)",
+		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
+		"                  session is bound to the selected branch and shown under Agent sessions",
+		"  g               launch an omp agent with a custom task prompt (commit, merge branches, etc.)",
+		"",
+		"PRs and cleanup",
+		"  p               create PR for selected branch (but pr new)",
+		"  m               merge PR (gh pr merge --squash --delete-branch);",
+		"                  if no PR exists, offers direct `but merge <branch> --yes`",
+		"  x               cleanup: remove clean worktree, then `but pull` if PR merged",
+		"                  else `but unapply`, and archive session bindings",
+		"  u               unapply selected branch stack",
+		"  o               open PR URL in browser",
+		"",
+		"Sessions",
+		"  s               show selected/current session detail (but agentlog show)",
+		"  a               archive session bindings for selected branch",
+		"  b               manually bind a session id to selected branch",
+		"",
+		"Workspace graph",
+		"  ╭┄ @ [uncommitted]   uncommitted files (A/M/D/R letter + path)",
+		"  ╭┄ id [branch]       parallel branch with PR state, CI, agents, PR title",
+		"  ●   id message       commit on the branch",
+		"  ┴ sha (common base)  merge base row",
+		"",
+		"Symbols",
+		"  ● open PR / active agent / commit           ✓ merged / CI pass / clean",
+		"  ○ no PR / ended agent                      ✗ closed PR / CI fail",
+		"  ◐ draft PR / CI pending / unknown          ⚠ merge conflict",
+		"  ▸ selected row   ↑/↓ more lines off-screen  ↓N commits behind origin/main",
+		"",
+		"q / Ctrl-C  quit",
+	}
+}
+
+func (m model) viewOverlay() string {
+	w, h := m.width, m.height
+	if w < 30 || h < 8 {
+		return "terminal too small"
+	}
+	title := m.detailTitle
+	lines := m.detailLines
+	if m.mode == "help" {
+		title = "Help"
+		lines = helpLines()
+	}
+	innerW, innerH := w-4, h-4
+	bodyH := innerH - 3 // title, blank, footer
+	if bodyH < 1 {
+		bodyH = 1
+	}
+	maxScroll := max(0, len(lines)-bodyH)
+	scroll := m.detailScroll
+	if scroll > maxScroll {
+		scroll = maxScroll
+	}
+	if scroll < 0 {
+		scroll = 0
+	}
+	end := min(len(lines), scroll+bodyH)
+	content := []string{stHeader.Render(truncateANSI(title, innerW)), ""}
+	for _, l := range lines[scroll:end] {
+		content = append(content, padRight(truncateANSI(l, innerW), innerW))
+	}
+	footer := fmt.Sprintf("lines %d-%d of %d · j/k scroll · q/esc close", scroll+1, end, len(lines))
+	content = append(content, stDim.Render(truncateANSI(footer, innerW)))
+	for len(content) < innerH {
+		content = append(content, "")
+	}
+	box := stPane.BorderForeground(colCyan).Width(innerW).Height(innerH).Render(strings.Join(content, "\n"))
+	return box
+}
