@@ -56,10 +56,15 @@ type model struct {
 	busy          bool
 	lastUpdated   time.Time
 
-	promptLabel  string
-	promptValue  string
-	promptCursor int
-	promptSubmit func(string) tea.Cmd
+	promptLabel   string
+	promptValue   string
+	promptCursor  int
+	promptSubmit  func(string) tea.Cmd
+	promptVimMode string
+	promptPending string
+	promptReg     string
+	promptUndo    []promptSnapshot
+	promptRedo    []promptSnapshot
 
 	confirmText   string
 	confirmAction func() tea.Cmd
@@ -67,6 +72,11 @@ type model struct {
 	detailTitle  string
 	detailLines  []string
 	detailScroll int
+}
+
+type promptSnapshot struct {
+	value  string
+	cursor int
 }
 
 type tickMsg time.Time
@@ -497,55 +507,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch m.mode {
 	case "agentinput":
-		m.pendingG = false
-		submit := func() tea.Cmd {
-			m.mode = "normal"
-			if m.promptSubmit == nil {
-				return nil
-			}
-			act := m.promptSubmit
-			m.promptSubmit = nil
-			val := strings.TrimSpace(m.promptValue)
-			m.busy = true
-			return act(val)
-		}
-		switch msg.Type {
-		case tea.KeyRunes:
-			m.insertPromptRunes(msg.Runes)
-		case tea.KeySpace:
-			m.insertPromptRunes([]rune{' '})
-		case tea.KeyEnter:
-			m.insertPromptRunes([]rune{'\n'})
-		case tea.KeyBackspace:
-			m.deletePromptRunes(true)
-		case tea.KeyDelete:
-			m.deletePromptRunes(false)
-		case tea.KeyLeft:
-			m.promptCursor--
-			m.clampPromptCursor()
-		case tea.KeyRight:
-			m.promptCursor++
-			m.clampPromptCursor()
-		case tea.KeyUp:
-			m.movePromptLine(-1)
-		case tea.KeyDown:
-			m.movePromptLine(1)
-		case tea.KeyHome:
-			_, start, _ := m.promptLineBounds()
-			m.promptCursor = start
-		case tea.KeyEnd:
-			_, _, end := m.promptLineBounds()
-			m.promptCursor = end
-		case tea.KeyEsc, tea.KeyCtrlC:
-			m.mode, m.promptSubmit = "normal", nil
-			m.message, m.messageErr = "cancelled", false
-		case tea.KeyCtrlS:
-			return m, submit()
-		}
-		if key == "alt+enter" {
-			return m, submit()
-		}
-		return m, nil
+		return m.handleAgentPromptKey(msg)
 	case "input":
 		m.pendingG = false
 		switch msg.Type {
@@ -1013,6 +975,11 @@ func (m model) openAgentPrompt() (tea.Model, tea.Cmd) {
 	m.promptLabel = "agent prompt"
 	m.promptValue = buildAgentPromptScaffold(m.repo, branch)
 	m.promptCursor = len([]rune(m.promptValue))
+	m.promptVimMode = "insert"
+	m.promptPending = ""
+	m.promptReg = ""
+	m.promptUndo = []promptSnapshot{{value: m.promptValue, cursor: m.promptCursor}}
+	m.promptRedo = nil
 	m.promptSubmit = func(prompt string) tea.Cmd {
 		if strings.TrimSpace(prompt) == "" {
 			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
@@ -1102,6 +1069,411 @@ func (m *model) movePromptLine(dir int) {
 		nextEnd++
 	}
 	m.promptCursor = min(nextStart+col, nextEnd)
+}
+
+func (m *model) savePromptUndo() {
+	m.promptUndo = append(m.promptUndo, promptSnapshot{value: m.promptValue, cursor: m.promptCursor})
+	if len(m.promptUndo) > 200 {
+		m.promptUndo = m.promptUndo[len(m.promptUndo)-200:]
+	}
+	m.promptRedo = nil
+}
+
+func (m *model) undoPrompt() {
+	if len(m.promptUndo) == 0 {
+		return
+	}
+	snap := m.promptUndo[len(m.promptUndo)-1]
+	m.promptUndo = m.promptUndo[:len(m.promptUndo)-1]
+	m.promptRedo = append(m.promptRedo, promptSnapshot{value: m.promptValue, cursor: m.promptCursor})
+	m.promptValue, m.promptCursor = snap.value, snap.cursor
+	m.promptVimMode = "normal"
+	m.clampNormalCursor()
+}
+
+func (m *model) redoPrompt() {
+	if len(m.promptRedo) == 0 {
+		return
+	}
+	snap := m.promptRedo[len(m.promptRedo)-1]
+	m.promptRedo = m.promptRedo[:len(m.promptRedo)-1]
+	m.promptUndo = append(m.promptUndo, promptSnapshot{value: m.promptValue, cursor: m.promptCursor})
+	m.promptValue, m.promptCursor = snap.value, snap.cursor
+	m.promptVimMode = "normal"
+	m.clampNormalCursor()
+}
+
+func (m *model) clampNormalCursor() {
+	m.clampPromptCursor()
+	_, start, end := m.promptLineBounds()
+	if m.promptCursor < start {
+		m.promptCursor = start
+	}
+	maxPos := end
+	if end > start {
+		maxPos = end - 1
+	}
+	if m.promptCursor > maxPos {
+		m.promptCursor = maxPos
+	}
+}
+
+func (m *model) enterPromptInsert(kind byte) {
+	_, start, end := m.promptLineBounds()
+	switch kind {
+	case 'i':
+	case 'a':
+		if m.promptCursor < end {
+			m.promptCursor++
+		}
+	case 'I':
+		m.promptCursor = start
+	case 'A':
+		m.promptCursor = end
+	case 'o':
+		m.savePromptUndo()
+		m.promptCursor = end
+		m.insertPromptRunes([]rune{'\n'})
+		m.promptVimMode = "insert"
+		return
+	case 'O':
+		m.savePromptUndo()
+		m.promptCursor = start
+		m.insertPromptRunes([]rune{'\n'})
+		m.promptCursor = start
+		m.promptVimMode = "insert"
+		return
+	}
+	m.savePromptUndo()
+	m.promptVimMode = "insert"
+}
+
+func isPromptWordRune(r rune) bool {
+	return r != ' ' && r != '\n' && r != '\t'
+}
+
+func (m *model) promptWordForward() {
+	r := []rune(m.promptValue)
+	cur := m.promptCursor
+	if cur < 0 {
+		cur = 0
+	}
+	n := len(r)
+	if cur >= n {
+		return
+	}
+	if isPromptWordRune(r[cur]) {
+		for cur < n && isPromptWordRune(r[cur]) {
+			cur++
+		}
+	}
+	for cur < n && !isPromptWordRune(r[cur]) {
+		cur++
+	}
+	m.promptCursor = cur
+	m.clampNormalCursor()
+}
+
+func (m *model) promptWordBack() {
+	r := []rune(m.promptValue)
+	cur := m.promptCursor
+	if cur > len(r) {
+		cur = len(r)
+	}
+	if cur <= 0 {
+		return
+	}
+	cur--
+	for cur > 0 && !isPromptWordRune(r[cur]) {
+		cur--
+	}
+	if isPromptWordRune(r[cur]) {
+		for cur > 0 && isPromptWordRune(r[cur-1]) {
+			cur--
+		}
+	}
+	m.promptCursor = cur
+}
+
+func (m *model) deletePromptCharAtCursor() {
+	r, _, end := m.promptLineBounds()
+	if m.promptCursor >= end {
+		return
+	}
+	m.savePromptUndo()
+	cur := m.promptCursor
+	out := make([]rune, 0, len(r)-1)
+	out = append(out, r[:cur]...)
+	out = append(out, r[cur+1:]...)
+	m.promptValue = string(out)
+	m.clampNormalCursor()
+}
+
+func (m *model) deletePromptCharBefore() {
+	r, start, _ := m.promptLineBounds()
+	if m.promptCursor <= start {
+		return
+	}
+	m.savePromptUndo()
+	cur := m.promptCursor
+	out := make([]rune, 0, len(r)-1)
+	out = append(out, r[:cur-1]...)
+	out = append(out, r[cur:]...)
+	m.promptValue = string(out)
+	m.promptCursor--
+	m.clampNormalCursor()
+}
+
+func (m *model) deletePromptToLineEnd() {
+	r, _, end := m.promptLineBounds()
+	if m.promptCursor >= end {
+		return
+	}
+	m.savePromptUndo()
+	out := make([]rune, 0, len(r)-(end-m.promptCursor))
+	out = append(out, r[:m.promptCursor]...)
+	out = append(out, r[end:]...)
+	m.promptValue = string(out)
+	m.clampNormalCursor()
+}
+
+func (m *model) changePromptToLineEnd() {
+	_, _, end := m.promptLineBounds()
+	if m.promptCursor < end {
+		m.deletePromptToLineEnd()
+	} else {
+		m.savePromptUndo()
+	}
+	m.promptVimMode = "insert"
+}
+
+func (m *model) deletePromptLine() {
+	r, start, end := m.promptLineBounds()
+	m.savePromptUndo()
+	var out []rune
+	cursor := start
+	switch {
+	case end < len(r):
+		out = append(out, r[:start]...)
+		out = append(out, r[end+1:]...)
+		cursor = start
+	case start > 0:
+		out = append(out, r[:start-1]...)
+		out = append(out, r[end:]...)
+		cursor = start - 1
+	default:
+		out = nil
+		cursor = 0
+	}
+	m.promptValue = string(out)
+	m.promptCursor = cursor
+	m.clampNormalCursor()
+}
+
+func (m *model) yankPromptLine() {
+	r, start, end := m.promptLineBounds()
+	m.promptReg = string(r[start:end])
+}
+
+func (m *model) changePromptLine() {
+	r, start, end := m.promptLineBounds()
+	m.savePromptUndo()
+	out := make([]rune, 0, len(r)-(end-start))
+	out = append(out, r[:start]...)
+	out = append(out, r[end:]...)
+	m.promptValue = string(out)
+	m.promptCursor = start
+	m.promptVimMode = "insert"
+}
+
+func (m *model) pastePromptLine(below bool) {
+	if m.promptReg == "" {
+		return
+	}
+	m.savePromptUndo()
+	r, start, end := m.promptLineBounds()
+	reg := []rune(m.promptReg)
+	var out []rune
+	if below {
+		if end < len(r) {
+			idx := end + 1
+			out = append(out, r[:idx]...)
+			out = append(out, reg...)
+			out = append(out, '\n')
+			out = append(out, r[idx:]...)
+			m.promptCursor = idx
+		} else {
+			idx := len(r)
+			out = append(out, r...)
+			out = append(out, '\n')
+			out = append(out, reg...)
+			m.promptCursor = idx + 1
+		}
+	} else {
+		idx := start
+		out = append(out, r[:idx]...)
+		out = append(out, reg...)
+		out = append(out, '\n')
+		out = append(out, r[idx:]...)
+		m.promptCursor = idx
+	}
+	m.promptValue = string(out)
+	m.clampNormalCursor()
+}
+
+func (m model) handleAgentPromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	submit := func() tea.Cmd {
+		m.mode = "normal"
+		if m.promptSubmit == nil {
+			return nil
+		}
+		act := m.promptSubmit
+		m.promptSubmit = nil
+		val := strings.TrimSpace(m.promptValue)
+		m.busy = true
+		return act(val)
+	}
+	if key == "ctrl+c" {
+		return m, tea.Quit
+	}
+	if key == "ctrl+s" || key == "alt+enter" {
+		return m, submit()
+	}
+	if key == "ctrl+r" {
+		m.redoPrompt()
+		return m, nil
+	}
+	if m.promptVimMode == "insert" {
+		switch msg.Type {
+		case tea.KeyRunes:
+			m.insertPromptRunes(msg.Runes)
+		case tea.KeySpace:
+			m.insertPromptRunes([]rune{' '})
+		case tea.KeyEnter:
+			m.insertPromptRunes([]rune{'\n'})
+		case tea.KeyBackspace:
+			m.deletePromptRunes(true)
+		case tea.KeyDelete:
+			m.deletePromptRunes(false)
+		case tea.KeyLeft:
+			m.promptCursor--
+			m.clampPromptCursor()
+		case tea.KeyRight:
+			m.promptCursor++
+			m.clampPromptCursor()
+		case tea.KeyUp:
+			m.movePromptLine(-1)
+		case tea.KeyDown:
+			m.movePromptLine(1)
+		case tea.KeyHome:
+			_, start, _ := m.promptLineBounds()
+			m.promptCursor = start
+		case tea.KeyEnd:
+			_, _, end := m.promptLineBounds()
+			m.promptCursor = end
+		case tea.KeyEsc:
+			m.promptVimMode = "normal"
+			if m.promptCursor > 0 {
+				m.promptCursor--
+			}
+			m.clampNormalCursor()
+		}
+		return m, nil
+	}
+	// Normal mode.
+	if m.promptPending != "" {
+		pending := m.promptPending
+		m.promptPending = ""
+		switch pending {
+		case "g":
+			if key == "g" {
+				m.promptCursor = 0
+				m.clampNormalCursor()
+			}
+		case "d":
+			if key == "d" {
+				m.deletePromptLine()
+			}
+		case "y":
+			if key == "y" {
+				m.yankPromptLine()
+			}
+		case "c":
+			if key == "c" {
+				m.changePromptLine()
+			}
+		}
+		return m, nil
+	}
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case "esc":
+		m.mode, m.promptSubmit = "normal", nil
+		m.promptPending = ""
+		m.message, m.messageErr = "cancelled", false
+		return m, nil
+	case "h", "left":
+		_, start, _ := m.promptLineBounds()
+		if m.promptCursor > start {
+			m.promptCursor--
+		}
+	case "l", "right":
+		m.promptCursor++
+		m.clampNormalCursor()
+	case "j", "down":
+		m.movePromptLine(1)
+		m.clampNormalCursor()
+	case "k", "up":
+		m.movePromptLine(-1)
+		m.clampNormalCursor()
+	case "0", "home":
+		_, start, _ := m.promptLineBounds()
+		m.promptCursor = start
+	case "^":
+		r, start, end := m.promptLineBounds()
+		for start < end && (r[start] == ' ' || r[start] == '\t') {
+			start++
+		}
+		m.promptCursor = start
+	case "$", "end":
+		_, _, end := m.promptLineBounds()
+		m.promptCursor = end
+		m.clampNormalCursor()
+	case "G":
+		m.promptCursor = len([]rune(m.promptValue))
+		m.clampNormalCursor()
+	case "w":
+		m.promptWordForward()
+	case "b":
+		m.promptWordBack()
+	case "g":
+		m.promptPending = "g"
+	case "d":
+		m.promptPending = "d"
+	case "y":
+		m.promptPending = "y"
+	case "c":
+		m.promptPending = "c"
+	case "i", "a", "I", "A", "o", "O":
+		m.enterPromptInsert(key[0])
+	case "x":
+		m.deletePromptCharAtCursor()
+	case "X":
+		m.deletePromptCharBefore()
+	case "D":
+		m.deletePromptToLineEnd()
+	case "C":
+		m.changePromptToLineEnd()
+	case "u":
+		m.undoPrompt()
+	case "p":
+		m.pastePromptLine(true)
+	case "P":
+		m.pastePromptLine(false)
+	}
+	return m, nil
 }
 
 func (m model) resolveConflicts() tea.Cmd {
@@ -1771,9 +2143,17 @@ func (m model) viewAgentPrompt() string {
 	if len(visible) == 0 {
 		visible = []string{"█"}
 	}
-	header := stHeader.Render(fmt.Sprintf(" buts  agent prompt  │  %s", baseName(m.repo)))
+	modeTag, hints := "INSERT", " -- INSERT --  esc normal · ctrl+s/alt+enter launch · ctrl+c quit · enter newline · arrows move"
+	if m.promptVimMode == "normal" {
+		modeTag = "NORMAL"
+		hints = " -- NORMAL --  q quit · esc cancel · ctrl+s launch · i/a/o insert · hjkl/w/b move · x/X/D/dd/yy/p · u/^R"
+	}
+	if m.promptPending != "" {
+		hints = " " + m.promptPending + " … ·" + strings.TrimSpace(strings.TrimPrefix(hints, " ")) + " "
+	}
+	header := stHeader.Render(fmt.Sprintf(" buts  agent prompt  │  %s  │  %s", baseName(m.repo), modeTag))
 	pane := renderPane("Agent prompt · seeded markdown · ctrl+s launch", visible, w, paneH, true)
-	footer := stDim.Render(" ctrl+s/alt+enter launch · esc cancel · enter newline · arrows move · backspace/delete edit")
+	footer := stDim.Render(truncateANSI(hints, w))
 	return lipgloss.JoinVertical(lipgloss.Left, header, pane, footer)
 }
 
@@ -2306,8 +2686,9 @@ func helpLines() []string {
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
 		"                  opens in a Rex split (tmux split fallback), else headless;",
 		"                  agent groups changes into branches/stacks and binds its but branches",
-		"  A               open a multiline agent prompt seeded with markdown (branch anchor, GitButler",
-		"                  contract, PR rules, default auto task); ctrl+s/alt+enter launches the agent",
+		"  A               open a multiline vim-style agent prompt seeded with markdown (branch anchor,",
+		"                  GitButler contract, PR rules, default auto task); starts in INSERT, esc enters NORMAL",
+		"                  for hjkl/w/b/0/$/gg/G/i/a/o/x/dd/yy/p/u; ctrl+s/alt+enter launches, q quits in NORMAL",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
