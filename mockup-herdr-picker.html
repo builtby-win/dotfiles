@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Herdr picker row mockup</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #171927; color: #c8cad8; }
+  main { width: min(1180px, 92vw); padding: 20px 24px; background: #222536; border: 1px solid #363a50; border-radius: 10px; box-shadow: 0 24px 70px #08091099; }
+  #prompt { color: #f1f2f8; margin-bottom: 8px; }
+  #query { outline: none; caret-color: #ffb7d5; }
+  .hint { color: #858ba4; margin-bottom: 8px; }
+  .row { display: grid; grid-template-columns: 120px 180px minmax(260px, 1fr) 270px minmax(120px, 220px); gap: 10px; padding: 3px 8px; white-space: nowrap; }
+  .row.selected { background: #34384d; color: #fff; }
+  .status { white-space: pre; }
+  .working { color: #8bd5ca; } .idle { color: #8b91a8; } .done { color: #a6da95; } .blocked { color: #ed8796; }
+  .detail, .repo, .branch, .label { overflow: hidden; text-overflow: ellipsis; }
+  .repo, .branch { color: #aeb3c7; }
+</style>
+<main tabindex="0" aria-label="Interactive Herdr picker mockup">
+  <div id="prompt">herdr &gt; <span id="query"></span></div>
+  <div class="hint" id="hint">j/k move · / search · enter focus</div>
+  <div id="rows"></div>
+</main>
+<script>
+const data = [
+  ['  !','blocked','back2vibing','Waiting for production credentials','apps/back2vibing','main'],
+  ['  ✓','done','private-manado','Plan detailed task verification','private/manado-v1','snoolord/manado-v1'],
+  ['→ ●','working','dotfiles','Fix repo-name search in script','builtby.win/dotfiles','main'],
+  ['  ●','working','dotfiles','Set up yabai installation','builtby.win/dotfiles','main'],
+  ['  ○','idle','clear forest','Fix mobile search positioning','areyougo.ing/clear-forest-bbda','worktree/clear-forest-bbda']
+];
+let selected = 0, searching = false, query = '';
+const main = document.querySelector('main'), rows = document.querySelector('#rows'), q = document.querySelector('#query'), prompt = document.querySelector('#prompt'), hint = document.querySelector('#hint');
+function visible() { return data.filter(r => !query || r.join(' ').toLowerCase().includes(query.toLowerCase())); }
+function render() {
+  const items = visible(); selected = Math.min(selected, Math.max(0, items.length - 1));
+  q.textContent = query; prompt.firstChild.textContent = searching ? 'search > ' : 'herdr > ';
+  hint.textContent = searching ? 'type to search repo, folder, branch, path, or pane · esc clear' : 'j/k move · / search · enter focus';
+  rows.innerHTML = items.map((r,i) => `<div class="row ${i===selected?'selected':''}"><span class="status ${r[1]}">${r[0]} ${r[1]}</span><span class="label">${r[2]}</span><span class="detail">${r[3]}</span><span class="repo">${r[4]}</span><span class="branch">${r[5]}</span></div>`).join('') || '<div class="row">No matches</div>';
+}
+main.addEventListener('keydown', e => {
+  if (!searching && e.key === '/') { searching = true; query = ''; e.preventDefault(); }
+  else if (!searching && (e.key === 'j' || e.key === 'ArrowDown')) { selected = Math.min(selected + 1, visible().length - 1); e.preventDefault(); }
+  else if (!searching && (e.key === 'k' || e.key === 'ArrowUp')) { selected = Math.max(selected - 1, 0); e.preventDefault(); }
+  else if (searching && e.key === 'Escape') { if (query) query = ''; else searching = false; e.preventDefault(); }
+  else if (searching && e.key === 'Backspace') { query = query.slice(0,-1); e.preventDefault(); }
+  else if (searching && e.key.length === 1) { query += e.key; e.preventDefault(); }
+  render();
+});
+main.addEventListener('click', () => main.focus());
+render(); main.focus();
+</script>

@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Interactive or CLI helper to create and open Git worktrees or workspaces in Herdr."""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+
+def clean(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def get_git_root(path: str) -> str | None:
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        common = subprocess.check_output(
+            ["git", "-C", path, "rev-parse", "--git-common-dir"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if common:
+            if not os.path.isabs(common):
+                common = os.path.normpath(os.path.join(path, common))
+            if common.endswith("/.git"):
+                return os.path.dirname(common)
+            if common.endswith(".git"):
+                return os.path.dirname(common)
+            # Linked worktree gitdir inside main repo .git/worktrees/...
+            parent = os.path.dirname(common)
+            if os.path.basename(parent) == "worktrees":
+                return os.path.dirname(os.path.dirname(parent))
+    except (OSError, subprocess.CalledProcessError):
+        pass
+
+    try:
+        top = subprocess.check_output(
+            ["git", "-C", path, "rev-parse", "--show-toplevel"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return top if top else None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def get_default_branch(repo_root: str) -> str:
+    try:
+        ref = subprocess.check_output(
+            ["git", "-C", repo_root, "symbolic-ref", "refs/remotes/origin/HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if ref:
+            return ref.rsplit("/", 1)[-1]
+    except (OSError, subprocess.CalledProcessError):
+        pass
+
+    for candidate in ("main", "master"):
+        res = subprocess.run(
+            ["git", "-C", repo_root, "rev-parse", "--verify", f"refs/heads/{candidate}"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            return candidate
+
+    try:
+        cur = subprocess.check_output(
+            ["git", "-C", repo_root, "branch", "--show-current"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if cur:
+            return cur
+    except (OSError, subprocess.CalledProcessError):
+        pass
+
+    return "main"
+
+
+def get_candidate_repos() -> list[str]:
+    repos: set[str] = set()
+    home = os.path.expanduser("~")
+
+    # 1. From Herdr session snapshot
+    try:
+        herdr = os.environ.get("HERDR_BIN_PATH") or "herdr"
+        snap = json.loads(
+            subprocess.check_output([herdr, "api", "snapshot"], text=True)
+        )["result"]["snapshot"]
+        for pane in snap.get("panes", []):
+            cwd = pane.get("cwd") or pane.get("foreground_cwd")
+            if cwd:
+                root = get_git_root(cwd)
+                if root:
+                    repos.add(root)
+        for ws in snap.get("workspaces", []):
+            wt = ws.get("worktree") or {}
+            root = wt.get("repo_root")
+            if root and os.path.isdir(root):
+                repos.add(root)
+    except Exception:
+        pass
+
+    # 2. From zoxide
+    if shutil.which("zoxide"):
+        try:
+            lines = subprocess.check_output(
+                ["zoxide", "query", "-l"], text=True, stderr=subprocess.DEVNULL
+            ).splitlines()
+            for line in lines[:40]:
+                root = get_git_root(line.strip())
+                if root:
+                    repos.add(root)
+        except Exception:
+            pass
+
+    # 3. Common project roots
+    for parent in (
+        os.path.join(home, "builtby.win"),
+        os.path.join(home, "projects"),
+        os.path.join(home, "conductor", "workspaces"),
+    ):
+        if os.path.isdir(parent):
+            try:
+                for entry in os.listdir(parent):
+                    full = os.path.join(parent, entry)
+                    if os.path.isdir(full):
+                        root = get_git_root(full)
+                        if root:
+                            repos.add(root)
+            except OSError:
+                pass
+
+    plugin_prefix = os.path.join(home, ".config", "herdr", "plugins")
+    filtered = [
+        r for r in repos
+        if not r.startswith(plugin_prefix) and "/.cache/" not in r
+    ]
+
+    return sorted(filtered)
+
+
+def pick_repo_fzf(candidates: list[str], current_repo: str | None = None) -> tuple[str, str] | None:
+    if not shutil.which("fzf"):
+        return None
+    home = os.path.expanduser("~")
+    formatted = []
+
+    # Option for plain workspace
+    formatted.append("+ [New Plain Workspace]\tCreate empty shell workspace\t__workspace__")
+
+    seen = set()
+    if current_repo and os.path.isdir(current_repo):
+        seen.add(current_repo)
+        disp = current_repo.replace(home, "~", 1) if current_repo.startswith(home) else current_repo
+        folder = os.path.basename(current_repo)
+        parent = os.path.basename(os.path.dirname(current_repo))
+        label = f"{parent}/{folder} (selected)" if parent else f"{folder} (selected)"
+        formatted.append(f"{label.ljust(35)}\t{disp}\t{current_repo}")
+
+    for r in candidates:
+        if r in seen:
+            continue
+        seen.add(r)
+        display_path = r.replace(home, "~", 1) if r.startswith(home) else r
+        folder = os.path.basename(r)
+        parent = os.path.basename(os.path.dirname(r))
+        label = f"{parent}/{folder}" if parent else folder
+        formatted.append(f"{label.ljust(35)}\t{display_path}\t{r}")
+
+    input_data = "\n".join(formatted) + "\n"
+    try:
+        proc = subprocess.run(
+            [
+                "fzf",
+                "--delimiter=\t",
+                "--with-nth=1..2",
+                "--prompt=new worktree/workspace > ",
+                "--header=Enter to select repo (or + Plain Workspace) · esc cancel",
+                "--height=60%",
+                "--reverse",
+            ],
+            input=input_data,
+            text=True,
+            capture_output=True,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            target = proc.stdout.strip().split("\t")[-1]
+            if target == "__workspace__":
+                return ("workspace", "")
+            return ("repo", target)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def sanitize_name(name: str) -> str:
+    cleaned = name.strip()
+    cleaned = re.sub(r"[\s_]+", "-", cleaned)
+    cleaned = re.sub(r"[^a-zA-Z0-9.\-_/]", "", cleaned)
+    return cleaned.strip("/.-")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Create or open a Git worktree or workspace in Herdr",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+  herdr-worktree                              # interactive fuzzy picker
+  herdr-worktree --fuzzy                      # force fuzzy picker with current repo at top
+  herdr-worktree ~/builtby.win/dotfiles       # prompt branch for dotfiles
+  herdr-worktree . feat-my-feature            # create worktree for current repo
+  herdr-worktree --list-repos                 # list discovered git repositories
+""",
+    )
+    parser.add_argument("repo", nargs="?", default="", help="Path to repo or within repo")
+    parser.add_argument("branch", nargs="?", default="", help="Branch or workspace name")
+    parser.add_argument("base", nargs="?", default="", help="Base branch (default: main/master)")
+    parser.add_argument("--fuzzy", action="store_true", help="Always open fuzzy repo/workspace picker")
+    parser.add_argument("--repo-path", dest="repo_flag", default="", help="Explicit repository path")
+    parser.add_argument("--branch-name", dest="branch_flag", default="", help="Explicit branch name")
+    parser.add_argument("--base-ref", dest="base_flag", default="", help="Explicit base ref")
+    parser.add_argument("--list-repos", action="store_true", help="Print discovered git repositories and exit")
+
+    args = parser.parse_args()
+
+    if args.list_repos:
+        for r in get_candidate_repos():
+            print(r)
+        sys.exit(0)
+
+    target_path = args.repo_flag or args.repo
+    target_branch = args.branch_flag or args.branch
+    target_base = args.base_flag or args.base
+
+    repo_root = get_git_root(target_path) if target_path else None
+
+    # Determine if we can prompt interactively
+    is_interactive = False
+    tty_in = None
+    tty_out = None
+    try:
+        tty_in = open("/dev/tty", "r")
+        tty_out = open("/dev/tty", "w")
+        is_interactive = True
+    except OSError:
+        if sys.stdin.isatty():
+            tty_in = sys.stdin
+            tty_out = sys.stdout
+            is_interactive = True
+
+    def ask(prompt: str) -> str:
+        if not is_interactive or not tty_out or not tty_in:
+            return ""
+        tty_out.write(prompt)
+        tty_out.flush()
+        line = tty_in.readline()
+        return line.strip() if line else ""
+
+    def msg(text: str):
+        if tty_out:
+            tty_out.write(text)
+            tty_out.flush()
+        else:
+            print(text, file=sys.stderr)
+
+    herdr = os.environ.get("HERDR_BIN_PATH") or "herdr"
+
+    # Always fuzzy pick if requested or if repo is unspecified
+    if args.fuzzy or not repo_root:
+        if not is_interactive:
+            if not repo_root:
+                sys.stderr.write("Error: no repository specified.\n")
+                sys.exit(1)
+        else:
+            candidates = get_candidate_repos()
+            picked = pick_repo_fzf(candidates, current_repo=repo_root)
+            if not picked:
+                msg("Canceled.\n")
+                sys.exit(1)
+            kind, val = picked
+            if kind == "workspace":
+                # Create plain workspace
+                name_input = ask("Workspace name (e.g. scratch): ")
+                ws_name = sanitize_name(name_input)
+                if not ws_name:
+                    msg("Canceled.\n")
+                    sys.exit(1)
+                cmd = [herdr, "workspace", "create", "--label", ws_name, "--focus"]
+                res = subprocess.run(cmd, capture_output=True, text=True)
+                if res.returncode == 0:
+                    msg(f"\033[1;32m✓ Plain workspace '{ws_name}' created and focused!\033[0m\n")
+                    try:
+                        with open(f"/tmp/herdr-wt-created-{os.getuid()}", "w") as f:
+                            f.write(ws_name)
+                    except OSError:
+                        pass
+                    sys.exit(0)
+                else:
+                    err = res.stderr or res.stdout or "Workspace creation failed."
+                    msg(f"\033[1;31mError: {err.strip()}\033[0m\n")
+                    ask("Press Enter to return...")
+                    sys.exit(1)
+            else:
+                repo_root = val
+
+    default_base = get_default_branch(repo_root)
+
+    # Prompt branch if not provided
+    if not target_branch:
+        if not is_interactive:
+            sys.stderr.write("Error: no branch name specified.\n")
+            sys.exit(1)
+        msg(f"\033[1;32mNew worktree for {os.path.basename(repo_root)}\033[0m\n")
+        branch_input = ask("Branch name (e.g. feat-login): ")
+        if not branch_input:
+            msg("Canceled.\n")
+            sys.exit(1)
+        target_branch = sanitize_name(branch_input)
+
+    if not target_branch:
+        msg("Invalid branch name.\n")
+        sys.exit(1)
+
+    if not target_base:
+        if is_interactive:
+            base_input = ask(f"Base branch [default: {default_base}]: ")
+            target_base = base_input.strip() if base_input.strip() else default_base
+        else:
+            target_base = default_base
+
+    msg(f"\nCreating worktree \033[1m{target_branch}\033[0m from \033[1m{target_base}\033[0m...\n")
+
+    create_cmd = [
+        herdr,
+        "worktree",
+        "create",
+        "--cwd",
+        repo_root,
+        "--branch",
+        target_branch,
+        "--base",
+        target_base,
+        "--focus",
+    ]
+    res = subprocess.run(create_cmd, capture_output=True, text=True)
+    if res.returncode == 0:
+        msg(f"\033[1;32m✓ Worktree workspace created and focused!\033[0m\n")
+        try:
+            with open(f"/tmp/herdr-wt-created-{os.getuid()}", "w") as f:
+                f.write(target_branch)
+        except OSError:
+            pass
+        sys.exit(0)
+
+    # If creation failed, check if branch exists and try opening it
+    open_cmd = [
+        herdr,
+        "worktree",
+        "open",
+        "--cwd",
+        repo_root,
+        "--branch",
+        target_branch,
+        "--focus",
+    ]
+    res_open = subprocess.run(open_cmd, capture_output=True, text=True)
+    if res_open.returncode == 0:
+        msg(f"\033[1;32m✓ Existing worktree opened and focused!\033[0m\n")
+        try:
+            with open(f"/tmp/herdr-wt-created-{os.getuid()}", "w") as f:
+                f.write(target_branch)
+        except OSError:
+            pass
+        sys.exit(0)
+
+    err = res.stderr or res.stdout or "Worktree creation failed."
+    msg(f"\033[1;31mError: {err.strip()}\033[0m\n")
+    if is_interactive:
+        ask("Press Enter to return...")
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Open Back2Vibing's switcher and confirm it actually appeared.
+# Exit 0: a new floating window showed up within the deadline. Exit 1: app not running,
+# hung, or no window appeared, so the caller should use its own switcher instead.
+# Never launches the app: the b2v:// URL is sent as an Apple event straight to the
+# running PID, so a process that exits mid-call just fails instead of being relaunched
+# (`open`/b2v-open would relaunch it).
+# Prefers a running dev build (not under /Applications), like b2v-open.
+procs=$(pgrep -fl 'back2vibing\.app/Contents/MacOS/back2vibing$')
+pid=$(printf '%s\n' "$procs" | grep -v ' /Applications/' | head -1 | cut -d' ' -f1)
+[ -n "$pid" ] || pid=$(printf '%s\n' "$procs" | head -1 | cut -d' ' -f1)
+[ -n "$pid" ] || exit 1
+
+# Floating (layer 3) windows owned by the PID.
+count() {
+  osascript -l JavaScript -e '
+    ObjC.import("CoreGraphics");
+    function run(a) {
+      const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
+      return l.filter(w => w.kCGWindowOwnerPID === +a[0] && w.kCGWindowLayer === 3).length;
+    }' "$pid" 2>/dev/null
+}
+
+# Send the GURL (get URL) Apple event to the PID and wait up to 1s for the reply.
+send_url() {
+  osascript -l JavaScript -e '
+    ObjC.import("Foundation");
+    function run(a) {
+      const t = $.NSAppleEventDescriptor.descriptorWithProcessIdentifier(+a[0]);
+      const ev = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(0x4755524c, 0x4755524c, t, -1, 0);
+      ev.setParamDescriptorForKeyword($.NSAppleEventDescriptor.descriptorWithString("b2v://switcher"), 0x2d2d2d2d);
+      // A nil reply (dead PID, timeout) is the failure signal; passing an error Ref crashes JXA.
+      if (!ev.sendEventWithOptionsTimeoutError(0x3, 1, null)) throw new Error("send failed");
+    }' "$pid" >/dev/null 2>&1
+}
+
+before=$(count) || exit 1
+send_url || exit 1
+end=$(( $(date +%s) + 2 ))
+while [ "$(date +%s)" -lt "$end" ]; do
+  now=$(count)
+  [ "${now:-0}" -gt "$before" ] && exit 0
+done
+exit 1

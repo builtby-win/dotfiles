@@ -52,6 +52,16 @@ describe('chezmoi source tree', () => {
     expect(macGhosttyConfig).toContain('keybind = cmd+9=unbind');
   });
 
+  it('forwards Cmd+1..9 to terminal apps instead of Ghostty tabs', () => {
+    const xdgGhosttyConfig = fs.readFileSync(path.resolve(__dirname, '../chezmoi/dot_config/ghostty/builtby-config'), 'utf-8');
+    const macGhosttyConfig = fs.readFileSync(path.resolve(__dirname, '../chezmoi/Library/Application Support/com.mitchellh.ghostty/builtby-config'), 'utf-8');
+
+    for (const config of [xdgGhosttyConfig, macGhosttyConfig]) {
+      expect(config).toContain('keybind = command+digit_1=csi:49;9u');
+      expect(config).toContain('keybind = command+digit_9=csi:57;9u');
+    }
+  });
+
   it('exposes a path-filtered bb setup ghostty apply path', () => {
     const functions = fs.readFileSync(path.resolve(__dirname, '../shell/functions.sh'), 'utf-8');
 

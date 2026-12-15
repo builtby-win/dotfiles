@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Background daemon to track Herdr pane and workspace focus in real-time MRU cache."""
+
+import atexit
+import json
+import os
+import signal
+import socket
+import sys
+import time
+
+STATE_DIR = os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "herdr-switch",
+)
+STATE_FILE = os.path.join(STATE_DIR, "recent.json")
+PID_FILE = os.path.join(STATE_DIR, "tracker.pid")
+SOCKET_PATH = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser(
+    "~/.config/herdr/herdr.sock"
+)
+
+
+def is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def acquire_pid() -> bool:
+    os.makedirs(STATE_DIR, exist_ok=True)
+    if os.path.exists(PID_FILE):
+        try:
+            with open(PID_FILE) as f:
+                old_pid = int(f.read().strip())
+            if old_pid != os.getpid() and is_running(old_pid):
+                return False
+        except (OSError, ValueError):
+            pass
+
+    with open(PID_FILE, "w") as f:
+        f.write(str(os.getpid()))
+    return True
+
+
+def cleanup_pid():
+    try:
+        if os.path.exists(PID_FILE):
+            with open(PID_FILE) as f:
+                pid = int(f.read().strip())
+            if pid == os.getpid():
+                os.remove(PID_FILE)
+    except (OSError, ValueError):
+        pass
+
+
+def load_state() -> dict:
+    try:
+        with open(STATE_FILE) as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {
+                k: v for k, v in data.items()
+                if k.startswith(("pane:", "space:")) and isinstance(v, (int, float))
+            }
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_state(state: dict):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        tmp = f"{STATE_FILE}.tmp.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, STATE_FILE)
+    except OSError:
+        pass
+
+
+def handle_signal(signum, frame):
+    cleanup_pid()
+    sys.exit(0)
+
+
+def main():
+    if not acquire_pid():
+        sys.exit(0)
+
+    atexit.register(cleanup_pid)
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+
+    focus_ts = load_state()
+
+    while True:
+        if not os.path.exists(SOCKET_PATH):
+            time.sleep(2)
+            continue
+
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(SOCKET_PATH)
+                sub_request = {
+                    "id": "herdr-mru-tracker",
+                    "method": "events.subscribe",
+                    "params": {
+                        "subscriptions": [
+                            {"type": "pane.focused"},
+                            {"type": "workspace.focused"},
+                            {"type": "pane.created"},
+                            {"type": "pane.closed"},
+                            {"type": "workspace.created"},
+                            {"type": "workspace.closed"},
+                        ]
+                    },
+                }
+                client.sendall((json.dumps(sub_request) + "\n").encode())
+                stream = client.makefile()
+                ack_line = stream.readline()
+                if not ack_line:
+                    time.sleep(2)
+                    continue
+
+                for line in stream:
+                    if not line:
+                        break
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+
+                    event = msg.get("event")
+                    data = msg.get("data", {})
+                    now = time.time()
+                    changed = False
+
+                    if event == "pane_focused":
+                        pid = data.get("pane_id")
+                        wid = data.get("workspace_id")
+                        if pid:
+                            focus_ts[f"pane:{pid}"] = now
+                            changed = True
+                        if wid:
+                            focus_ts[f"space:{wid}"] = now
+                            changed = True
+                    elif event == "workspace_focused":
+                        wid = data.get("workspace_id")
+                        if wid:
+                            focus_ts[f"space:{wid}"] = now
+                            changed = True
+                    elif event == "pane_closed":
+                        pid = data.get("pane_id")
+                        if pid and f"pane:{pid}" in focus_ts:
+                            focus_ts.pop(f"pane:{pid}", None)
+                            changed = True
+                    elif event == "workspace_closed":
+                        wid = data.get("workspace_id")
+                        if wid and f"space:{wid}" in focus_ts:
+                            focus_ts.pop(f"space:{wid}", None)
+                            changed = True
+
+                    if changed:
+                        save_state(focus_ts)
+
+        except (OSError, socket.error):
+            time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()

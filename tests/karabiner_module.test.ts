@@ -164,7 +164,7 @@ describe('Karabiner module wiring', () => {
 
     expect(helper).toContain('/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli');
     expect(helper).toContain('--set-variables');
-    expect(neru).toContain('"Cmd+Ctrl+Alt+Shift+Space" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
+    expect(neru).toContain('"Cmd+Ctrl+Alt+Shift+K" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');
     expect(neru).toContain('hint_characters = "adfghjkl"');
     const hintsHotkeys = neru.split('[hints.hotkeys]')[1]?.split('\n[')[0] ?? '';
     expect(hintsHotkeys).toContain('"s" = ["exec ~/.local/bin/karabiner-layer scroll", "scroll"]');

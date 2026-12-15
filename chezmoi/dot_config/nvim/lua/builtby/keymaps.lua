@@ -43,45 +43,32 @@ end
 
 local function command_palette(MiniPick)
   local actions = {
-    ["Buffers: Switch open buffer"] = function()
-      MiniPick.builtin.buffers()
-    end,
-    ["Code: Code action"] = function()
-      vim.lsp.buf.code_action()
-    end,
-    ["Code: Format buffer"] = function()
-      vim.lsp.buf.format()
-    end,
-    ["Code: Rename symbol"] = function()
-      vim.lsp.buf.rename()
-    end,
-    ["Files: Find files"] = function()
-      MiniPick.builtin.files()
-    end,
-    ["Files: Toggle sidebar"] = toggle_tree,
-    ["Help: Help tags"] = function()
-      MiniPick.builtin.help()
-    end,
-    ["Quit: Quit window"] = function()
-      vim.cmd.quit()
-    end,
-    ["Search: Grep text"] = function()
-      MiniPick.builtin.grep_live()
-    end,
-    ["Search: Recent files"] = function()
-      recent_files(MiniPick)
-    end,
+    { "Find files", function() MiniPick.builtin.files() end },
+    { "Search in files", function() MiniPick.builtin.grep_live() end },
+    { "Recent files", function() recent_files(MiniPick) end },
+    { "Open buffers", function() MiniPick.builtin.buffers() end },
+    { "Toggle file sidebar", toggle_tree },
+    { "Code action", function() vim.lsp.buf.code_action() end },
+    { "Format buffer", function() vim.lsp.buf.format() end },
+    { "Rename symbol", function() vim.lsp.buf.rename() end },
+    { "Help tags", function() MiniPick.builtin.help() end },
+    { "Quit window", function() vim.cmd.quit() end },
   }
 
-  local items = vim.tbl_keys(actions)
-  table.sort(items)
+  local items = {}
+  local action_by_name = {}
+  for _, entry in ipairs(actions) do
+    local name, action = entry[1], entry[2]
+    table.insert(items, name)
+    action_by_name[name] = action
+  end
 
   MiniPick.start({
     source = {
       name = "Command Palette",
       items = items,
       choose = function(item)
-        local action = actions[item]
+        local action = action_by_name[item]
         if action ~= nil then
           action()
         end
@@ -124,9 +111,9 @@ end
 
 vim.keymap.set("i", "jj", "<Esc>", { desc = "Exit insert mode" })
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<cr>", { desc = "Clear search highlight" })
-vim.keymap.set("n", "<leader><leader>", with_mini_pick(function(MiniPick)
-  command_palette(MiniPick)
-end), { desc = "Open command palette" })
+local open_command_palette = with_mini_pick(command_palette)
+vim.keymap.set("n", "<leader><leader>", open_command_palette, { desc = "Open command palette" })
+vim.keymap.set("n", "<leader>N", open_command_palette, { desc = "Open command palette" })
 vim.keymap.set("n", "<leader>b", toggle_tree, { desc = "Toggle file sidebar" })
 vim.keymap.set("n", "<leader>e", toggle_tree, { desc = "Toggle file sidebar" })
 vim.keymap.set("n", "<leader>ff", with_mini_pick(function(MiniPick)

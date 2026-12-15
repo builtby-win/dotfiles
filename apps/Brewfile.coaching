@@ -1,0 +1,27 @@
+# builtby.win/dotfiles - Coaching Brewfile
+# Zero-touch CLI foundation for 1:1 coaching clients.
+# No GUI permission prompts, no casks that pop dialogs.
+# Usage: brew bundle --file=apps/Brewfile.coaching
+
+# CLI - version control / GitHub
+brew "git"
+brew "gh"
+brew "diff-so-fancy"
+
+# CLI - shell foundation (matches setup.ts minimal + coaching needs)
+brew "chezmoi"
+brew "fnm"
+brew "fzf"
+brew "zoxide"
+brew "starship"
+brew "ripgrep"
+brew "bat"
+brew "eza"
+brew "jq"
+
+# CLI - pairing / rescue (lets coach drive when env breaks)
+brew "tmux"
+brew "tmate"
+
+# Editor - Live Share pairing (only GUI app, silent install)
+cask "visual-studio-code"

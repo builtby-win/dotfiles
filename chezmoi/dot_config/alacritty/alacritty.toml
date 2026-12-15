@@ -1,0 +1,99 @@
+# Alacritty configuration - BuiltBy dotfiles
+# Tuned for macOS with Ghostty / cmux / tmux shortcut compatibility
+
+[env]
+# Use a broadly available TERM to avoid missing terminfo issues.
+TERM = "xterm-256color"
+COLORTERM = "truecolor"
+
+[window]
+# Ensure Option sends Meta/Alt so tmux M- keybindings work.
+option_as_alt = "Both"
+padding = { x = 8, y = 6 }
+dynamic_title = true
+opacity = 0.95
+blur = true
+
+[font]
+size = 14.0
+normal = { family = "JetBrainsMono Nerd Font" }
+
+[scrolling]
+history = 50000
+
+[selection]
+save_to_clipboard = true
+
+[terminal]
+osc52 = "OnlyCopy"
+
+[keyboard]
+bindings = [
+  # Split shortcuts forwarding to tmux/cmux leader (Ctrl+b)
+  # Cmd+d splits horizontally (side-by-side / right), Cmd+Shift+d splits vertically (stacked / down)
+  { key = "d", mods = "Command", chars = "\u0002d" },              # split right (Ctrl+b d)
+  { key = "d", mods = "Command|Shift", chars = "\u0002D" },        # split down (Ctrl+b Shift+d)
+  { key = "Return", mods = "Command|Shift", chars = "\u0002z" },    # toggle zoom (Ctrl+b z)
+  { key = "=", mods = "Command|Control", chars = "\u0002b" },       # equalize splits (Ctrl+b b)
+  # Native macOS Tabs & Windows
+  { key = "t", mods = "Command", action = "CreateNewTab" },
+  { key = "n", mods = "Command", action = "CreateNewWindow" },
+
+  # Pane and Tab Navigation
+  { key = "Left", mods = "Command|Alt", chars = "\u0002h" },       # focus left (Ctrl+b h)
+  { key = "Right", mods = "Command|Alt", chars = "\u0002l" },      # focus right (Ctrl+b l)
+  { key = "Up", mods = "Command|Alt", chars = "\u0002k" },         # focus up (Ctrl+b k)
+  { key = "Down", mods = "Command|Alt", chars = "\u0002j" },       # focus down (Ctrl+b j)
+  { key = "h", mods = "Command|Alt", chars = "\u0002h" },
+  { key = "l", mods = "Command|Alt", chars = "\u0002l" },
+  { key = "k", mods = "Command|Alt", chars = "\u0002k" },
+  { key = "j", mods = "Command|Alt", chars = "\u0002j" },
+  { key = "Tab", mods = "Control", chars = "\u0002e" },            # next window (Ctrl+b e)
+  { key = "Tab", mods = "Control|Shift", chars = "\u0002q" },      # previous window (Ctrl+b q)
+  { key = "[", mods = "Command|Shift", action = "SelectPreviousTab" },
+  { key = "]", mods = "Command|Shift", action = "SelectNextTab" },
+
+  # Window Selection by Number
+  { key = "1", mods = "Command", chars = "\u00021" },
+  { key = "2", mods = "Command", chars = "\u00022" },
+  { key = "3", mods = "Command", chars = "\u00023" },
+  { key = "4", mods = "Command", chars = "\u00024" },
+  { key = "5", mods = "Command", chars = "\u00025" },
+  { key = "6", mods = "Command", chars = "\u00026" },
+  { key = "7", mods = "Command", chars = "\u00027" },
+  { key = "8", mods = "Command", chars = "\u00028" },
+  { key = "9", mods = "Command", chars = "\u00029" },
+]
+
+# Catppuccin Frappe Theme
+[colors.primary]
+background = "#303446"
+foreground = "#c6d0f5"
+
+[colors.cursor]
+text = "#303446"
+cursor = "#f2d5cf"
+
+[colors.selection]
+text = "#303446"
+background = "#f2d5cf"
+
+[colors.normal]
+black = "#51576d"
+red = "#e78284"
+green = "#a6d189"
+yellow = "#e5c890"
+blue = "#8caaee"
+magenta = "#f4b8e4"
+cyan = "#81c8be"
+white = "#b5bfe2"
+
+[colors.bright]
+black = "#626880"
+red = "#e78284"
+green = "#a6d189"
+yellow = "#e5c890"
+blue = "#8caaee"
+magenta = "#f4b8e4"
+cyan = "#81c8be"
+white = "#a5adce"

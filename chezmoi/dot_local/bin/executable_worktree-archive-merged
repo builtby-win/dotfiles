@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Close herdr workspaces whose worktree branch already merged on GitHub.
+
+Report-only by default; --watch subscribes to herdr focus events and checks the
+workspace you just focused (plus a slow full sweep as a fallback); --apply closes the workspace, removes the worktree and
+deletes the local branch. A worktree is only touched when its PR is merged, HEAD
+is the exact commit that merged, and the tree is clean, so nothing unpushed or
+uncommitted is ever thrown away.
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+PATH_EXTRA = ["/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin")]
+os.environ["PATH"] = ":".join(PATH_EXTRA + [os.environ.get("PATH", "")])
+
+HERDR = os.environ.get("HERDR_BIN_PATH", "herdr")
+PROTECTED_BRANCHES = {"main", "master", "develop"}
+SOCKET = os.path.expanduser("~/.config/herdr/herdr.sock")
+FOCUS_EVENTS = ["workspace.focused", "pane.focused", "tab.focused"]
+CHECK_COOLDOWN = 60  # seconds before the same workspace is re-checked on focus
+FULL_SWEEP_EVERY = 1800  # seconds of silence before sweeping every workspace
+
+
+def run(*cmd, cwd=None):
+    try:
+        return subprocess.check_output(
+            cmd, cwd=cwd, stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def herdr_json(*args):
+    out = run(HERDR, *args)
+    try:
+        return json.loads(out) if out else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def workspace_cwds():
+    cwds = {}
+    for pane in herdr_json("pane", "list").get("result", {}).get("panes", []):
+        cwd = pane.get("cwd") or pane.get("foreground_cwd")
+        if pane.get("workspace_id") and cwd:
+            cwds.setdefault(pane["workspace_id"], cwd)
+    return cwds
+
+
+def is_linked_worktree(cwd):
+    git_dir = run("git", "rev-parse", "--path-format=absolute", "--git-dir", cwd=cwd)
+    common = run("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)
+    return bool(git_dir and common and git_dir != common)
+
+
+def merged_pr_for_head(cwd, branch, head):
+    out = run(
+        "gh", "pr", "list", "--head", branch, "--state", "all",
+        "--json", "number,state,headRefOid", cwd=cwd,
+    )
+    try:
+        prs = json.loads(out or "[]")
+    except json.JSONDecodeError:
+        return None
+    if any(pr["state"] == "OPEN" for pr in prs):
+        return None
+    return next(
+        (pr["number"] for pr in prs if pr["state"] == "MERGED" and pr["headRefOid"] == head),
+        None,
+    )
+
+
+def archive(workspace_id, cwd, branch, apply):
+    if not apply:
+        return
+    common = run("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)
+    main_repo = os.path.dirname(common)
+    run(HERDR, "workspace", "close", workspace_id)
+    run("git", "worktree", "remove", cwd, cwd=main_repo)
+    run("git", "branch", "-D", branch, cwd=main_repo)
+
+
+def check(workspace_id, cwd, apply):
+    if not is_linked_worktree(cwd):
+        return
+    branch = run("git", "branch", "--show-current", cwd=cwd)
+    if not branch or branch in PROTECTED_BRANCHES:
+        return
+    if run("git", "status", "--porcelain", cwd=cwd) != "":
+        print(f"skip {cwd}: uncommitted changes", flush=True)
+        return
+    head = run("git", "rev-parse", "HEAD", cwd=cwd)
+    pr = merged_pr_for_head(cwd, branch, head)
+    if pr is None:
+        return
+    print(f"{'archive' if apply else 'would archive'} {cwd} ({branch}, PR #{pr})", flush=True)
+    archive(workspace_id, cwd, branch, apply)
+
+
+def sweep(apply, only=None):
+    for workspace_id, cwd in workspace_cwds().items():
+        if only is None or workspace_id == only:
+            check(workspace_id, cwd, apply)
+
+
+def watch(apply):
+    """Park on herdr's event stream; a focus event checks that one workspace."""
+    last_checked = {}
+    while True:
+        try:
+            conn = socket.socket(socket.AF_UNIX)
+            conn.connect(SOCKET)
+            request = {
+                "id": "worktree-archive-merged",
+                "method": "events.subscribe",
+                "params": {"subscriptions": [{"type": t} for t in FOCUS_EVENTS]},
+            }
+            conn.sendall((json.dumps(request) + "\n").encode())
+            conn.settimeout(FULL_SWEEP_EVERY)
+            sweep(apply)
+            reader = conn.makefile("r")
+            while True:
+                try:
+                    line = reader.readline()
+                except socket.timeout:
+                    sweep(apply)
+                    continue
+                if not line:
+                    break
+                try:
+                    data = json.loads(line).get("data", {})
+                except json.JSONDecodeError:
+                    continue
+                workspace_id = data.get("workspace_id")
+                now = time.monotonic()
+                if workspace_id and now - last_checked.get(workspace_id, 0) > CHECK_COOLDOWN:
+                    last_checked[workspace_id] = now
+                    sweep(apply, only=workspace_id)
+        except OSError:
+            pass
+        time.sleep(30)  # herdr not running or restarting; try again
+
+
+def main():
+    args = sys.argv[1:]
+    modes = ([], ["--report"], ["--apply"], ["--watch"])
+    if args not in modes:
+        print(f"usage: {sys.argv[0]} [--report|--apply|--watch]", file=sys.stderr)
+        return 2
+    if args == ["--watch"]:
+        watch(apply=True)
+    sweep(apply=args == ["--apply"])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

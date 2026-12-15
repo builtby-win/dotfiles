@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Keep recent Conductor worktrees visible and safely current with origin/main."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(os.environ.get("CONDUCTOR_ROOT", Path.home() / "conductor")).expanduser()
+STATE = Path(
+    os.environ.get("WORKTREE_FOCUS_STATE", Path.home() / ".context" / "worktree-focus.json")
+).expanduser()
+
+
+def git(path, *args):
+    return subprocess.run(
+        ["git", "-C", str(path), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def load_state():
+    try:
+        value = json.loads(STATE.read_text())
+        return value if isinstance(value, dict) else {"saved": {}}
+    except (OSError, json.JSONDecodeError):
+        return {"saved": {}}
+
+
+def write_state(state):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    temp = STATE.with_suffix(".tmp")
+    temp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    temp.replace(STATE)
+
+
+def timestamp(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def iso8601(value):
+    return dt.datetime.fromtimestamp(value, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def dirty_mtime(path):
+    names = set()
+    for args in (
+        ("diff", "--name-only", "-z", "HEAD"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
+    ):
+        result = git(path, *args)
+        if result.returncode == 0:
+            names.update(name for name in result.stdout.split("\0") if name)
+    mtimes = []
+    for name in names:
+        try:
+            mtimes.append((path / name).stat().st_mtime)
+        except OSError:
+            pass
+    return max(mtimes, default=0)
+
+
+def remote_ref(path):
+    for ref in ("origin/main", "origin/master"):
+        if git(path, "show-ref", "--verify", "--quiet", f"refs/remotes/{ref}").returncode == 0:
+            return ref
+    return ""
+
+
+def common_dir(path):
+    result = git(path, "rev-parse", "--git-common-dir")
+    if result.returncode != 0:
+        return ""
+    value = Path(result.stdout.strip())
+    return str((value if value.is_absolute() else path / value).resolve())
+
+
+def feature_title(branch, workspace, unique_subject, subject):
+    leaf = branch.rsplit("/", 1)[-1]
+    generic = (
+        leaf == workspace
+        or leaf.startswith(("sync-main-", "update-origin-main-"))
+        or bool(re.fullmatch(r"[a-z]+(?:-[a-z]+)*-v\d+", leaf))
+    )
+    title = (unique_subject or subject or leaf or workspace) if generic else leaf
+    return " ".join(title.replace("_", " ").replace("-", " ").split())
+
+
+def inspect(path, repo, workspace, saved, ignored_count, cutoff, include_all):
+    if git(path, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        return None
+
+    branch = git(path, "branch", "--show-current").stdout.strip()
+    status = git(path, "status", "--porcelain").stdout
+    log_parts = git(path, "log", "-1", "--format=%ct%x09%s").stdout.strip().split("\t", 1)
+    head_time = timestamp(log_parts[0] if log_parts else 0)
+    subject = log_parts[1] if len(log_parts) == 2 else ""
+    reflog_time = timestamp(git(path, "reflog", "-1", "--format=%ct").stdout.strip())
+    git_file_time = 0
+    try:
+        git_file_time = (path / ".git").stat().st_mtime
+    except OSError:
+        pass
+    activity = max(head_time, reflog_time, git_file_time, dirty_mtime(path) if status else 0)
+    is_recent = activity >= cutoff
+    if not include_all and not is_recent and not saved:
+        return None
+
+    remote = remote_ref(path)
+    ahead = behind = 0
+    merged = False
+    unique_subject = ""
+    if remote:
+        divergence = git(path, "rev-list", "--left-right", "--count", f"HEAD...{remote}")
+        if divergence.returncode == 0:
+            try:
+                ahead, behind = (int(part) for part in divergence.stdout.split())
+            except ValueError:
+                pass
+        merged = git(path, "merge-base", "--is-ancestor", "HEAD", remote).returncode == 0
+        if ahead:
+            unique_subject = git(path, "log", "-1", "--format=%s", f"{remote}..HEAD").stdout.strip()
+
+    return {
+        "id": f"{repo}/{workspace}",
+        "repo": repo,
+        "workspace": workspace,
+        "path": str(path),
+        "branch": branch or "detached",
+        "feature": saved.get("note") or feature_title(branch, workspace, unique_subject, subject),
+        "subject": subject,
+        "last_activity": iso8601(activity),
+        "activity_epoch": activity,
+        "recent": is_recent,
+        "dirty": bool(status),
+        "changed_files": len(status.splitlines()),
+        "ahead_main": ahead,
+        "behind_main": behind,
+        "merged": merged,
+        "remote_main": remote,
+        "saved": bool(saved),
+        "saved_at": saved.get("saved_at", ""),
+        "ignored_count": ignored_count,
+    }
+
+
+def scan(days=7, include_all=False):
+    state = load_state()
+    saved = state.get("saved", {}) if isinstance(state.get("saved"), dict) else {}
+    ignored = state.get("ignored", {}) if isinstance(state.get("ignored"), dict) else {}
+    cutoff = time.time() - days * 86400
+    workspaces_root = ROOT / "workspaces"
+    candidates = []
+    if not workspaces_root.is_dir():
+        return []
+    for repo_dir in sorted(workspaces_root.iterdir()):
+        if not repo_dir.is_dir():
+            continue
+        for path in sorted(repo_dir.iterdir()):
+            if path.is_dir():
+                candidates.append((path, repo_dir.name, path.name))
+
+    with ThreadPoolExecutor(max_workers=min(8, len(candidates) or 1)) as pool:
+        items = [
+            item
+            for item in pool.map(
+                lambda candidate: inspect(
+                    candidate[0],
+                    candidate[1],
+                    candidate[2],
+                    saved.get(str(candidate[0].resolve()), {}),
+                    ignored.get(str(candidate[0].resolve()), 0),
+                    cutoff,
+                    include_all,
+                ),
+                candidates,
+            )
+            if item
+        ]
+    return sorted(items, key=lambda item: (not item["saved"], -item["activity_epoch"]))
+
+
+def payload(days=7):
+    items = scan(days)
+    state = load_state()
+    return {
+        "generated_at": iso8601(time.time()),
+        "last_sync_at": state.get("last_sync_at", ""),
+        "root": str(ROOT),
+        "state_file": str(STATE),
+        "days": days,
+        "counts": {
+            "recent": sum(item["recent"] for item in items),
+            "saved": sum(item["saved"] for item in items),
+            "dirty": sum(item["dirty"] for item in items),
+            "unmerged": sum(item["dirty"] or item["ahead_main"] > 0 for item in items),
+            "behind_main": sum(item["behind_main"] > 0 for item in items),
+        },
+        "worktrees": items,
+    }
+
+
+def flags(item):
+    values = []
+    if item["saved"]:
+        values.append("saved")
+    if item["dirty"]:
+        values.append(f"dirty:{item['changed_files']}")
+    if item["ahead_main"]:
+        values.append(f"↑{item['ahead_main']}")
+    if item["behind_main"]:
+        values.append(f"↓{item['behind_main']}")
+    if not item["remote_main"]:
+        values.append("no origin/main")
+    elif item["merged"] and not item["dirty"]:
+        values.append("merged")
+    return ", ".join(values) or "current"
+
+
+def report(args):
+    data = payload(args.days)
+    if args.json:
+        print(json.dumps(data))
+        return 0
+    counts = data["counts"]
+    print(
+        f"Conductor focus: {counts['recent']} recent · {counts['dirty']} dirty · "
+        f"{counts['unmerged']} unmerged · {counts['behind_main']} behind main · "
+        f"{counts['saved']} saved"
+    )
+    for item in data["worktrees"]:
+        marker = "★" if item["saved"] else "•"
+        print(f"{marker} {item['id']} — {item['feature']} [{flags(item)}]")
+        print(f"  {item['path']}")
+    if not data["worktrees"]:
+        print(f"No worktrees active in the past {args.days} days.")
+    return 0
+
+
+def find_target(target):
+    matches = [
+        item
+        for item in scan(include_all=True)
+        if target in (item["id"], item["workspace"], item["path"])
+    ]
+    if len(matches) != 1:
+        choices = ", ".join(item["id"] for item in matches) or "none"
+        raise SystemExit(f"worktree-focus: target {target!r} matched {choices}")
+    return matches[0]
+
+
+def save(args):
+    item = find_target(args.target)
+    note = " ".join((args.note or item["feature"]).split())
+    state = load_state()
+    saved = state.setdefault("saved", {})
+    saved[str(Path(item["path"]).resolve())] = {
+        "repo": item["repo"],
+        "workspace": item["workspace"],
+        "branch": item["branch"],
+        "note": note,
+        "saved_at": iso8601(time.time()),
+    }
+    write_state(state)
+    print(f"Saved {item['id']}: {note}")
+    return 0
+
+
+def unsave(args):
+    item = find_target(args.target)
+    state = load_state()
+    state.setdefault("saved", {}).pop(str(Path(item["path"]).resolve()), None)
+    write_state(state)
+    print(f"Removed {item['id']} from {STATE}")
+    return 0
+
+
+def dismiss(args):
+    items = scan(include_all=True)
+    matches = [item for item in items if args.target in (item["id"], item["workspace"], item["path"])]
+    if len(matches) != 1:
+        choices = ", ".join(item["id"] for item in matches) or "none"
+        raise SystemExit(f"worktree-focus: target {args.target!r} matched {choices}")
+    state = load_state()
+    ignored = state.setdefault("ignored", {})
+    path = str(Path(matches[0]["path"]).resolve())
+    ignored[path] = int(ignored.get(path, 0)) + 1
+    write_state(state)
+    print(f"Dismissed {matches[0]['id']} ({ignored[path]}/2)")
+    return 0
+
+
+def sync(args):
+    items = scan(args.days, include_all=args.all)
+    result = {"fetched": 0, "updated": [], "current": [], "skipped": [], "failed": []}
+    groups = {}
+    for item in items:
+        directory = common_dir(Path(item["path"]))
+        if directory:
+            groups.setdefault(directory, item)
+
+    failed_groups = set()
+    for directory, item in groups.items():
+        fetched = git(Path(item["path"]), "fetch", "--prune", "origin")
+        if fetched.returncode == 0:
+            result["fetched"] += 1
+        else:
+            failed_groups.add(directory)
+            result["failed"].append({"id": item["repo"], "reason": fetched.stderr.strip() or "fetch failed"})
+
+    for item in items:
+        path = Path(item["path"])
+        ident = item["id"]
+        if common_dir(path) in failed_groups:
+            result["skipped"].append({"id": ident, "reason": "fetch failed"})
+            continue
+        if git(path, "status", "--porcelain").stdout:
+            result["skipped"].append({"id": ident, "reason": "dirty worktree"})
+            continue
+        branch = git(path, "branch", "--show-current").stdout.strip()
+        if not branch:
+            result["skipped"].append({"id": ident, "reason": "detached HEAD"})
+            continue
+        remote = remote_ref(path)
+        if not remote:
+            result["skipped"].append({"id": ident, "reason": "origin/main not found"})
+            continue
+        divergence = git(path, "rev-list", "--left-right", "--count", f"HEAD...{remote}")
+        try:
+            ahead, behind = (int(part) for part in divergence.stdout.split())
+        except ValueError:
+            result["failed"].append({"id": ident, "reason": "could not measure divergence"})
+            continue
+        if behind == 0:
+            result["current"].append(ident)
+            continue
+        if ahead == 0:
+            update = git(path, "merge", "--ff-only", remote)
+        else:
+            update = git(path, "rebase", remote)
+        if update.returncode == 0:
+            result["updated"].append(ident)
+            continue
+        if ahead:
+            git(path, "rebase", "--abort")
+        result["failed"].append(
+            {"id": ident, "reason": update.stderr.strip().splitlines()[-1] if update.stderr.strip() else "update failed"}
+        )
+
+    state = load_state()
+    state["last_sync_at"] = iso8601(time.time())
+    write_state(state)
+    if args.json:
+        print(json.dumps(result))
+    else:
+        print(
+            f"Fetched {result['fetched']} repos · updated {len(result['updated'])} · "
+            f"current {len(result['current'])} · skipped {len(result['skipped'])} · failed {len(result['failed'])}"
+        )
+        for kind in ("updated", "current"):
+            for ident in result[kind]:
+                print(f"{kind:7} {ident}")
+        for kind in ("skipped", "failed"):
+            for entry in result[kind]:
+                print(f"{kind:7} {entry['id']}: {entry['reason']}")
+    return 1 if result["failed"] else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command")
+
+    report_parser = commands.add_parser("report", help="show recent and saved worktrees")
+    report_parser.add_argument("--days", type=int, default=7)
+    report_parser.add_argument("--json", action="store_true")
+    report_parser.set_defaults(handler=report)
+
+    save_parser = commands.add_parser("save", help="remember a worktree feature")
+    save_parser.add_argument("target")
+    save_parser.add_argument("note", nargs="?")
+    save_parser.set_defaults(handler=save)
+    dismiss_parser = commands.add_parser("dismiss", help="stop showing a worktree after two dismissals")
+    dismiss_parser.add_argument("target")
+    dismiss_parser.set_defaults(handler=dismiss)
+    unsave_parser = commands.add_parser("unsave", help="remove a saved worktree feature")
+    unsave_parser.add_argument("target")
+    unsave_parser.set_defaults(handler=unsave)
+
+
+    sync_parser = commands.add_parser("sync", help="fetch and rebase clean worktrees onto origin/main")
+    sync_parser.add_argument("--days", type=int, default=7)
+    sync_parser.add_argument("--all", action="store_true", help="include every Conductor worktree")
+    sync_parser.add_argument("--json", action="store_true")
+    sync_parser.set_defaults(handler=sync)
+
+    argv = sys.argv[1:]
+    if not argv or argv[0].startswith("-"):
+        argv.insert(0, "report")
+    args = parser.parse_args(argv)
+    return args.handler(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -17,6 +17,7 @@ REPO_PACKAGES=(
   discord
   obs-studio
   moonlight-qt
+  sunshine
   fnm
   github-cli
   diff-so-fancy

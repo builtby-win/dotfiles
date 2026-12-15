@@ -1,6 +1,6 @@
 # Hammerspoon module (macOS)
 
-Hammerspoon adds a menu bar workspace switcher and Ghostty/Rex/Helium toggles on the Hyper key. The `jk` chord is intentionally ignored: nested terminals, SSH and tmux make it collide with the prefix.
+Hammerspoon adds a menu bar workspace switcher and Rex/Helium toggles on the Hyper key. The `jk` chord is intentionally ignored: nested terminals, SSH and tmux make it collide with the prefix.
 
 ## Prerequisites
 
@@ -20,7 +20,7 @@ This applies `.hammerspoon` into your home directory from `chezmoi/dot_hammerspo
 
 ## Included hotkeys
 
-- `Hyper+Return` / `Hyper+\` / `Hyper+h`: toggle Ghostty / Rex / Helium (hide if frontmost, else focus or launch)
+- `Hyper+\` / `Hyper+h`: toggle Rex / Helium (hide if frontmost, else focus or launch)
 - `Hyper+r`: reload Hammerspoon config
 
 `Hyper` is `Ctrl+Alt+Cmd+Shift`.

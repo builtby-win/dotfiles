@@ -18,6 +18,8 @@ describe("Neovim module wiring", () => {
       "chezmoi/dot_config/nvim/nvim-pack-lock.json",
       "chezmoi/dot_config/nvim/lua/builtby/init.lua",
       "docs/modules/nvim.md",
+      "chezmoi/dot_config/nvim/lua/builtby/herdr.lua",
+      "chezmoi/dot_config/nvim/lua/builtby/plugins/agent.lua",
       "chezmoi/dot_config/nvim/lua/builtby/plugins/tree.lua",
       "chezmoi/dot_config/nvim/lua/builtby/plugins/bufferline.lua",
       "chezmoi/dot_config/nvim/lua/builtby/plugins/whichkey.lua",

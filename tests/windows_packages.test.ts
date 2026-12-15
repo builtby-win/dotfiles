@@ -28,7 +28,8 @@ describe('Windows Package Manifest (packages.json)', () => {
       'marlocarlo.psmux',
       'jtroo.kanata_gui',
       'Rustlang.Rustup',
-      'Anysphere.Cursor'
+      'Anysphere.Cursor',
+      'MoonlightGameStreamingProject.Moonlight'
     ];
     
     expect(content.packages).toEqual(expect.arrayContaining(required));

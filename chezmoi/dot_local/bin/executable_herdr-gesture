@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Drive Herdr from trackpad gestures (BetterTouchTool shells out to this).
+
+BetterTouchTool runs one command per gesture, so this resolves the focused
+workspace/tab/pane from the Herdr snapshot and applies the action over the
+socket API. That way gestures keep working when the pane is running an editor
+or an agent, and they do not need any keys bound in herdr's config.toml.
+
+Verbs:
+  prev-tab, next-tab              cycle tabs inside the focused workspace
+  new-tab                         open a tab next to the focused pane
+  close-pane                      close the focused pane
+  prev-workspace, next-workspace  cycle workspaces in sidebar order
+  new-workspace                   open a workspace next to the focused pane
+  close-workspace                 close the focused workspace
+  toggle-zoom                     toggle zoom on the focused pane
+
+Optional overrides for testing: --workspace ID, --tab ID, --pane ID, --dry-run
+(prints the request it would send instead of sending it).
+
+The close verbs refuse while a Herdr-recognised agent in the target is working
+or blocked, matching the herdr-confirm-close-pane popup, and post a
+notification instead. Close the pane from inside Herdr (prefix+w) to force it.
+
+The exit status is always 0: a gesture that fires while Herdr is not running
+must not raise an error dialog.
+"""
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+
+SOCKET_PATH = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser(
+    "~/.config/herdr/herdr.sock"
+)
+# Statuses that mean an agent has unfinished work in the pane it occupies.
+GUARDED_STATUSES = ("working", "blocked")
+REQUEST_TIMEOUT = 2.0
+
+VERBS = (
+    "prev-tab",
+    "next-tab",
+    "new-tab",
+    "close-pane",
+    "prev-workspace",
+    "next-workspace",
+    "new-workspace",
+    "close-workspace",
+    "toggle-zoom",
+)
+
+
+def herdr_binary():
+    """Locate the herdr CLI; BetterTouchTool runs us without Homebrew on PATH."""
+    candidates = [os.environ.get("HERDR_BIN_PATH"), "/opt/homebrew/bin/herdr", "/usr/local/bin/herdr"]
+    for candidate in candidates:
+        if candidate and os.path.exists(candidate):
+            return candidate
+    return shutil.which("herdr")
+
+
+def request(method, params):
+    """Send a single API request. Returns the result, or None if unreachable."""
+    payload = json.dumps({"id": "herdr-gesture", "method": method, "params": params}) + "\n"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(REQUEST_TIMEOUT)
+            client.connect(SOCKET_PATH)
+            client.sendall(payload.encode())
+            response = json.loads(client.makefile().readline())
+    except (OSError, ValueError):
+        return None
+    if "error" in response:
+        return None
+    return response.get("result")
+
+
+def snapshot():
+    """Read the live session snapshot, falling back to the CLI."""
+    result = request("session.snapshot", {})
+    if result and result.get("snapshot"):
+        return result["snapshot"]
+
+    herdr = herdr_binary()
+    if not herdr:
+        return None
+    try:
+        raw = subprocess.check_output(
+            [herdr, "api", "snapshot"],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+        return json.loads(raw).get("result", {}).get("snapshot")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def notify(message):
+    """Post a macOS notification. Best effort: gestures stay silent on failure."""
+    script = 'display notification %s with title "Herdr"' % json.dumps(message)
+    try:
+        subprocess.run(
+            ["/usr/bin/osascript", "-e", script],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def neighbour(ids, current, step):
+    """Return the neighbouring id in list order, wrapping around."""
+    if len(ids) < 2 or current not in ids:
+        return None
+    return ids[(ids.index(current) + step) % len(ids)]
+
+
+def find_pane(state, pane_id):
+    for pane in state.get("panes", []):
+        if pane.get("pane_id") == pane_id:
+            return pane
+    return {}
+
+
+def guarded_agent(pane):
+    if pane.get("agent_status") not in GUARDED_STATUSES:
+        return None
+    return pane.get("agent") or pane.get("agent_status")
+
+
+def parse_args(argv):
+    verb = next((arg for arg in argv if not arg.startswith("-")), None)
+    options = {"dry_run": "--dry-run" in argv}
+    for flag, key in (("--workspace", "workspace"), ("--tab", "tab"), ("--pane", "pane")):
+        if flag in argv:
+            index = argv.index(flag)
+            if index + 1 < len(argv):
+                options[key] = argv[index + 1]
+    return verb, options
+
+
+def plan(verb, options):
+    """Resolve the verb into (method, params) or (None, refusal message)."""
+    state = snapshot()
+    if not state:
+        return None, None
+
+    workspace_id = options.get("workspace") or state.get("focused_workspace_id")
+    tab_id = options.get("tab") or state.get("focused_tab_id")
+    pane_id = options.get("pane") or state.get("focused_pane_id")
+
+    if verb in ("prev-tab", "next-tab"):
+        tabs = [tab["tab_id"] for tab in state.get("tabs", []) if tab.get("workspace_id") == workspace_id]
+        target = neighbour(tabs, tab_id, -1 if verb == "prev-tab" else 1)
+        return ("tab.focus", {"tab_id": target}) if target else (None, None)
+
+    if verb == "new-tab":
+        return "tab.create", {"workspace_id": workspace_id, "focus": True}
+
+    if verb == "close-pane":
+        pane = find_pane(state, pane_id)
+        agent = guarded_agent(pane)
+        if agent:
+            return None, "Pane is running %s - use prefix+w to close it" % agent
+        return "pane.close", {"pane_id": pane_id}
+
+    if verb in ("prev-workspace", "next-workspace"):
+        workspaces = [item["workspace_id"] for item in state.get("workspaces", [])]
+        target = neighbour(workspaces, workspace_id, -1 if verb == "prev-workspace" else 1)
+        return ("workspace.focus", {"workspace_id": target}) if target else (None, None)
+
+    if verb == "new-workspace":
+        return "workspace.create", {"focus": True, "source_workspace_id": workspace_id}
+
+    if verb == "close-workspace":
+        busy = [
+            pane
+            for pane in state.get("panes", [])
+            if pane.get("workspace_id") == workspace_id and pane.get("agent_status") in GUARDED_STATUSES
+        ]
+        if busy:
+            return None, "Workspace has %d agent(s) working - close it from Herdr" % len(busy)
+        return "workspace.close", {"workspace_id": workspace_id}
+
+    if verb == "toggle-zoom":
+        return "pane.zoom", {"pane_id": pane_id, "mode": "toggle"}
+
+    return None, None
+
+
+def main(argv):
+    verb, options = parse_args(argv)
+    if verb not in VERBS:
+        sys.stderr.write("usage: herdr-gesture <verb> [--workspace ID] [--tab ID] [--pane ID] [--dry-run]\n")
+        sys.stderr.write("verbs: %s\n" % ", ".join(VERBS))
+        return 0
+
+    method, params = plan(verb, options)
+    if options.get("dry_run"):
+        print(json.dumps({"verb": verb, "method": method, "params": params}))
+        return 0
+    if method is None:
+        if params:
+            notify(params)
+        return 0
+    request(method, params)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

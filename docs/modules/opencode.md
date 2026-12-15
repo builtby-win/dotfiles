@@ -10,7 +10,7 @@ OpenCode config is copy-managed from `ai/tool-settings/opencode/` because the to
 
 ## Current styling
 
-The repo keeps OpenCode on a cool blue palette so it visually matches the newer `neru` theme direction. Oh My OpenAgent is configured with GPT-5.5 for most reasoning paths and GPT-5.4 Mini for implementation/fast execution paths.
+The repo keeps OpenCode on a cool blue palette so it visually matches the newer `neru` theme direction. Oh My OpenAgent is configured with GPT-6.2 Sol for most reasoning paths and GPT-6 Luna for implementation/fast execution paths.
 
 ## Apply
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Herdr leader+space: Back2Vibing's native switcher if it appears, else the herdr-switch picker.
+# Bound as a popup because a Herdr shell command cannot open one; on success the popup closes at once.
+PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+b2v-try-switcher && exit 0
+exec herdr-switch "$@"

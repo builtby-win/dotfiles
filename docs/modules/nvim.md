@@ -58,6 +58,27 @@ Then verify the runtime state:
 - `<leader>ca` opens code actions
 - `<leader>lf` formats the current buffer
 
+## Agent (herdr + omp / opencode) — IDE-style file mentions
+
+Designed for `herdr` workspaces where `omp` and `opencode` run as herdr-managed
+agents in sibling panes. Neovim talks to the best agent in the same workspace/tab
+via `herdr agent prompt <pane_id> <text>`. `@file` mentions are expanded by both
+`omp` (`@` prefix in messages) and `opencode`.
+
+- `<leader>aa` — ask agent (input prompt → `herdr agent prompt`)
+- `<leader>af` — send current file as `@relative/path` to agent
+- `<leader>aF` — send current file with line as `@path:line`
+- `<leader>as` — send visual selection + file context to agent (normal+visual)
+- `<leader>am` / `<leader>@` — pick file with `mini.pick` and insert `@path` at cursor (IDE `@`)
+- `<leader>aM` — pick file and send `@path` to agent (with optional prompt)
+- `<C-;>` in insert mode — same file picker for `@` mentions
+- `<leader>ag` — show herdr agent status (`herdr agent list` filtered)
+- `:Agent <text>` — send raw text (supports `@file` mentions)
+- `:AgentFile`, `:AgentSelection`, `:AgentMention` — command variants
+
+Outside herdr (`HERDR_ENV != 1`) the same keys open a split `terminal` with
+`omp` (preferred) or `opencode` as fallback.
+
 ## Buffers
 
 - `<leader>bd` closes the current buffer
@@ -77,6 +98,7 @@ nvim
 - Yank some text and paste it into another macOS app to confirm clipboard sharing
 - Run `:Mason`
 - Run `:checkhealth`
+- Inside herdr: `<leader>am` → pick file → `@path` inserted; `<leader>af` → sent to herdr agent; `<leader>ag` shows `herdr agent list`
 
 ## v1 Non-Goals
 
