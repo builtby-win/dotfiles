@@ -94,7 +94,7 @@ except ChildProcessError:
 sys.stdout.write(out.decode(errors="replace"))
 `;
 
-describe("herdr-new-workspace picker", () => {
+describe.skipIf(process.platform === "win32")("herdr-new-workspace picker", () => {
   const tempDirs: string[] = [];
   const servers: ChildProcess[] = [];
 

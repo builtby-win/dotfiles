@@ -24,6 +24,12 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Install fzf
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y fzf
+      - name: Install fzf
+        if: runner.os == 'macOS'
+        run: brew install fzf
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - name: Check bash syntax

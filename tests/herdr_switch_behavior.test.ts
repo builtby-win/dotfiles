@@ -70,7 +70,7 @@ while True:
         client.sendall((json.dumps(expected) + "\\n").encode())
 `;
 
-describe("herdr-switch picker search", () => {
+describe.skipIf(process.platform === "win32")("herdr-switch picker search", () => {
   const tempDirs: string[] = [];
   const servers: ChildProcess[] = [];
 
