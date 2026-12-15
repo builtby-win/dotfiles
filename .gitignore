@@ -15,3 +15,6 @@ shell/experimental/
 .pi/
 .codegraph
 windows/bin/kanata.exe
+__pycache__/
+.agentastic/
+tmp-sp.txt

@@ -644,7 +644,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "C":
 		return m.agentCommit()
 	case "A":
-		return m.agentTaskPrompt()
+		return m.autoAgent()
+	case "l":
+		return m, m.pullLatest()
+	case "R":
+		return m, m.resolveConflicts()
 	case "x":
 		if !m.cursorOnBranch {
 			m.message, m.messageErr = "select a branch or commit line first", false
@@ -939,14 +943,24 @@ func (m model) agentCommit() (tea.Model, tea.Cmd) {
 	return m, m.launchAgent(commitAgentPrompt(m.repo, branch), branch)
 }
 
-func (m model) agentTaskPrompt() (tea.Model, tea.Cmd) {
+func (m model) selectedAgentBranch() string {
 	branch := m.selectedName
 	if m.focus == "sessions" {
 		if s, ok := m.curSession(); ok && s.Binding != nil && s.Binding.Branch != "" {
 			branch = s.Binding.Branch
 		}
 	}
-	return m, m.launchChat(branch)
+	return branch
+}
+
+func (m model) autoAgent() (tea.Model, tea.Cmd) {
+	branch := m.selectedAgentBranch()
+	return m, m.launchAgent(buildAutoAgentPrompt(m.repo, branch), branch)
+}
+
+func (m model) resolveConflicts() tea.Cmd {
+	branch := m.selectedAgentBranch()
+	return m.launchAgent(buildResolveConflictsPrompt(m.repo, branch), branch)
 }
 
 func (m model) curSession() (SessionEntry, bool) {
@@ -988,15 +1002,36 @@ func agentPRRule(allowPR bool) string {
 	return "- When the task is complete and checks pass, finish end-to-end: push and open/update PRs with \"but pr new <branch> -m '<title>'\" (for a stack, publish the top branch once with \"but pr new <top-branch> -t\"). \"but pr new\" pushes automatically; do not run a separate push first and never use \"gh pr create\". Do not merge unless the task explicitly asks.\n"
 }
 
-func buildAgentChatContext(repo, branch string) string {
-	return fmt.Sprintf(`You are an interactive coding agent launched from the buts GitButler TUI in %s.
+func buildResolveConflictsPrompt(repo, branch string) string {
+	return fmt.Sprintf(`You are an autonomous coding agent launched from the buts GitButler TUI in %s.
 
 %s
 
-The user will type their task directly in this chat. Wait for their first message before acting; this context is not a task. Once they give you work, carry it through to completion, including checks.
+Task: resolve ALL GitButler merge conflicts in this workspace, starting with the selected branch if it has conflicts.
 
-%s%sFinish by reporting the branch(es), stack placement, commits, and PR URL(s) you created or updated.
+Steps:
+1. Inspect the workspace with "but status" and "but status -fv"; identify every conflicted branch/commit and uncommitted conflicted file.
+2. For each conflicted branch, oldest commit first: run "but resolve conflicts <branch>", apply a correct combined resolution with "but resolve apply <path>:<N>" (or edit files in resolve mode), and repeat until no conflicts remain. For uncommitted conflicted files, edit to the wanted contents (no conflict markers) and run "but resolve <path>".
+3. Never use git add/commit/checkout --ours/--theirs or other git writes. Preserve the intent of both sides; never drop real work just to clear a conflict.
+4. Run relevant checks after resolving. Push updated branches/PRs with "but pr new" when appropriate.
+
+%s%sFinish by running "but status" and reporting each branch/commit you resolved and any remaining blocker.
 `, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
+}
+
+func buildAutoAgentPrompt(repo, branch string) string {
+	return fmt.Sprintf(`You are an autonomous coding agent launched from the buts GitButler TUI in %s.
+
+%s
+
+Task: automatically carry the selected branch/workspace through the full GitButler flow:
+1. Pull latest onto the applied stacks with "but pull"; resolve every conflict using the "but resolve" loop (same rules as conflict resolution).
+2. Commit or regroup any relevant uncommitted changes using "but", placing/stacking them on the right branches and leaving unrelated changes alone.
+3. Ensure the selected branch has an up-to-date PR: push and create/update it with "but pr new <branch> -m '<title>'" (for a stack, publish the top branch with "but pr new <top-branch> -t"). Never use "gh pr create".
+4. If the selected branch's PR is open, mergeable, and checks pass, merge it with "gh pr merge <number> --squash --delete-branch", then run "but pull" to clean up. If it is not ready, leave it open and report the exact blocker.
+5. Finish by running "but status" and reporting branches, commits, PR state, and merge outcome.
+
+%s%s`, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
 }
 
 func commitAgentPrompt(repo, branch string) string {

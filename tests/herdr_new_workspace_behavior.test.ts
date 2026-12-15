@@ -215,7 +215,6 @@ describe("herdr-new-workspace picker", () => {
     writeFileSync(callsLog, "", "utf-8");
     const run = spawnSync("python3", [scriptPath, ...args], {
       encoding: "utf-8",
-      detached: true,
       env: {
         ...environment(tempDir, options.cwd, options.caller ?? "w1"),
         ...options.extraEnv,
@@ -247,7 +246,7 @@ describe("herdr-new-workspace picker", () => {
   function pickInPty(
     fixture: Fixture,
     steps: string[],
-    options: { cwd: string; caller?: string; extraArgs?: string[] } = { cwd: "" },
+    options: { cwd?: string; caller?: string; extraArgs?: string[] } = {},
   ): { output: string; calls: string[] } {
     const callsLog = join(fixture.tempDir, "calls.log");
     writeFileSync(callsLog, "", "utf-8");
