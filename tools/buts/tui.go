@@ -49,6 +49,7 @@ type model struct {
 	width, height int
 	ready         bool
 	mode          string // normal | input | confirm | detail | help
+	pendingG      bool
 	message       string
 	messageErr    bool
 	refreshing    bool
@@ -243,7 +244,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.ready = true
-		if m.width >= 60 && m.height >= 14 && len(m.branches) > 0 {
+		if m.width >= minW && m.height >= minH && len(m.branches) > 0 {
 			lines := m.buildLeftLines(max(1, m.leftPaneWidth()-2))
 			if len(lines) > 0 {
 				valid := m.selLine >= 0 && m.selLine < len(lines) && lines[m.selLine].selectable
@@ -433,10 +434,21 @@ func (m *model) clampSession() {
 	}
 }
 
+const (
+	minW        = 30
+	minH        = 8
+	narrowBelow = 90
+)
+
+func (m model) narrow() bool { return m.width > 0 && m.width < narrowBelow }
+
 func (m model) leftPaneWidth() int {
 	w := m.width
 	if w <= 0 {
 		return 60
+	}
+	if m.narrow() {
+		return w
 	}
 	lw := w * 58 / 100
 	if lw < 34 {
@@ -481,8 +493,10 @@ func (m *model) confirmWith(text string, action func() tea.Cmd) {
 }
 
 func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
 	switch m.mode {
 	case "input":
+		m.pendingG = false
 		switch msg.Type {
 		case tea.KeyRunes:
 			m.promptValue += string(msg.Runes)
@@ -510,7 +524,8 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "confirm":
-		switch msg.String() {
+		m.pendingG = false
+		switch key {
 		case "y", "Y":
 			act := m.confirmAction
 			m.mode, m.confirmAction = "normal", nil
@@ -524,8 +539,12 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "detail", "help":
-		switch msg.String() {
+		if key != "g" {
+			m.pendingG = false
+		}
+		switch key {
 		case "q", "esc", "enter":
+			m.pendingG = false
 			m.mode = "normal"
 		case "j", "down":
 			m.detailScroll++
@@ -537,7 +556,14 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.detailScroll += max(1, m.height-6)
 		case "pgup":
 			m.detailScroll = max(0, m.detailScroll-max(1, m.height-6))
-		case "g", "home":
+		case "g":
+			if m.pendingG {
+				m.pendingG = false
+				m.detailScroll = 0
+			} else {
+				m.pendingG = true
+			}
+		case "home":
 			m.detailScroll = 0
 		case "G", "end":
 			m.detailScroll = 1 << 30
@@ -545,7 +571,10 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	switch msg.String() {
+	if key != "g" {
+		m.pendingG = false
+	}
+	switch key {
 	case "ctrl+c", "q":
 		return m, tea.Quit
 	case "up", "k":
@@ -564,6 +593,17 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.moveLeftCursor(1)
+	case "g":
+		if m.pendingG {
+			m.pendingG = false
+			m.goTop()
+			return m, nil
+		}
+		m.pendingG = true
+		return m, nil
+	case "G":
+		m.goBottom()
+		return m, nil
 	case "pgup", "ctrl+u":
 		if m.focus == "sessions" {
 			m.sessionIdx = max(0, m.sessionIdx-max(1, m.rightViewportHeight()-2))
@@ -603,7 +643,7 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.commitAllPrompt()
 	case "C":
 		return m.agentCommit()
-	case "g":
+	case "A":
 		return m.agentTaskPrompt()
 	case "x":
 		if !m.cursorOnBranch {
@@ -670,6 +710,57 @@ func (m *model) setCursorLine(lines []leftLine, idx int) {
 		}
 	} else {
 		m.cursorOnBranch = false
+	}
+}
+
+func (m *model) goTop() {
+	if m.focus == "sessions" {
+		m.sessionIdx = 0
+		return
+	}
+	m.moveLeftToEdge(true)
+}
+
+func (m *model) goBottom() {
+	if m.focus == "sessions" {
+		m.sessionIdx = max(0, len(m.sessions)-1)
+		return
+	}
+	m.moveLeftToEdge(false)
+}
+
+func (m *model) moveLeftToEdge(top bool) {
+	if m.width <= 0 {
+		return
+	}
+	lines := m.buildLeftLines(max(1, m.leftPaneWidth()-2))
+	if len(lines) == 0 {
+		return
+	}
+	idx := -1
+	if top {
+		for i, l := range lines {
+			if l.selectable {
+				idx = i
+				break
+			}
+		}
+	} else {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if lines[i].selectable {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	m.setCursorLine(lines, idx)
+	if top {
+		m.leftScroll = 0
+	} else {
+		m.ensureLeftCursorVisible(lines)
 	}
 }
 
@@ -841,7 +932,7 @@ func (m model) uncommittedCount() int {
 
 func (m model) agentCommit() (tea.Model, tea.Cmd) {
 	if m.uncommittedCount() == 0 {
-		m.message, m.messageErr = "no uncommitted changes — press g to launch an agent with a custom task", false
+		m.message, m.messageErr = "no uncommitted changes — press A to launch an agent with a custom task", false
 		return m, nil
 	}
 	branch := m.selectedName
@@ -1439,7 +1530,14 @@ func (m model) viewFooter(w int) string {
 	case "confirm":
 		hints = "y confirm · n/esc cancel"
 	default:
-		hints = "j/k move Tab pane  p PR  m merge  c commit  C agent-commit  g agent  x cleanup  ? help  q quit"
+		switch {
+		case w >= 110:
+			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  m merge  c commit  C agent-commit  A agent  x cleanup  ? help  q quit"
+		case w >= 70:
+			hints = "j/k move  Tab pane  p PR  m merge  c commit  A agent  x cleanup  ? help  q quit"
+		default:
+			hints = "j/k  Tab pane  ? help  q quit"
+		}
 	}
 	line2 := stDim.Render(" " + hints)
 	return lipgloss.JoinVertical(lipgloss.Left, truncateANSI(line1, w), truncateANSI(line2, w))
@@ -1447,12 +1545,21 @@ func (m model) viewFooter(w int) string {
 
 func (m model) viewMain() string {
 	w, h := m.width, m.height
-	if w < 60 || h < 14 {
-		return "terminal too small (need >= 60x14)"
+	if w < minW || h < minH {
+		return fmt.Sprintf("terminal too small (need >= %dx%d)", minW, minH)
 	}
 	header := m.viewHeader(w)
 	footer := m.viewFooter(w)
 	bodyH := h - 3
+	if m.narrow() {
+		var pane string
+		if m.focus == "sessions" {
+			pane = m.viewRight(w, bodyH)
+		} else {
+			pane = m.viewLeft(w, bodyH)
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, header, pane, footer)
+	}
 	lw := m.leftPaneWidth()
 	rw := w - lw
 	left := m.viewLeft(lw, bodyH)
@@ -1870,6 +1977,7 @@ func helpLines() []string {
 		"  j/k, arrows     move selection through files, branches, and commits",
 		"                  (or sessions after Tab); PR/merge actions need a branch/commit line",
 		"  PgUp/PgDn, ^U/^D scroll one page",
+		"  gg / G          jump to top / bottom (workspace or sessions list)",
 		"  Tab             toggle focus workspace <-> sessions",
 		"  Enter           sessions focus: show selected session detail",
 		"  r               refresh workspace + PR state (PRs auto-refresh every 30s, rest every 5s)",
@@ -1879,7 +1987,7 @@ func helpLines() []string {
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
 		"                  opens interactively in a Rex split (tmux split fallback), else headless;",
 		"                  session is bound to the selected branch and shown under Agent sessions",
-		"  g               launch an omp agent with a custom task prompt (commit, merge branches, etc.)",
+		"  A               launch an omp agent with a custom task prompt (commit, merge branches, etc.)",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
@@ -1915,8 +2023,8 @@ func helpLines() []string {
 
 func (m model) viewOverlay() string {
 	w, h := m.width, m.height
-	if w < 30 || h < 8 {
-		return "terminal too small"
+	if w < minW || h < minH {
+		return fmt.Sprintf("terminal too small (need >= %dx%d)", minW, minH)
 	}
 	title := m.detailTitle
 	lines := m.detailLines
@@ -1942,7 +2050,7 @@ func (m model) viewOverlay() string {
 	for _, l := range lines[scroll:end] {
 		content = append(content, padRight(truncateANSI(l, innerW), innerW))
 	}
-	footer := fmt.Sprintf("lines %d-%d of %d · j/k scroll · q/esc close", scroll+1, end, len(lines))
+	footer := fmt.Sprintf("lines %d-%d of %d · j/k scroll · gg/G top/bottom · q/esc close", scroll+1, end, len(lines))
 	content = append(content, stDim.Render(truncateANSI(footer, innerW)))
 	for len(content) < innerH {
 		content = append(content, "")
