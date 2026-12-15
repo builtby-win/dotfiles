@@ -859,17 +859,16 @@ func (m model) createPR() (tea.Model, tea.Cmd) {
 		}
 		defaultTitle = strings.ReplaceAll(strings.ReplaceAll(seg, "-", " "), "_", " ")
 	}
-	repo := m.repo
-	m.mode = "input"
-	m.promptLabel = "PR title"
-	m.promptValue = defaultTitle
-	m.promptSubmit = func(title string) tea.Cmd {
-		if title == "" {
-			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
+	message := defaultTitle
+	if len(br.Branch.Commits) > 1 {
+		body := []string{"Commits:"}
+		for i := len(br.Branch.Commits) - 1; i >= 0; i-- {
+			body = append(body, "- "+strings.SplitN(br.Branch.Commits[i].Message, "\n", 2)[0])
 		}
-		return actionCmd(repo, "but pr new "+name, "created PR for "+name, "but", "-C", repo, "pr", "new", name, "-m", title)
+		message += "\n\n" + strings.Join(body, "\n")
 	}
-	return m, nil
+	repo := m.repo
+	return m, actionCmd(repo, "but pr new "+name, "created PR for "+name, "but", "-C", repo, "pr", "new", name, "-m", message)
 }
 
 func (m model) mergePR() (tea.Model, tea.Cmd) {
@@ -879,6 +878,10 @@ func (m model) mergePR() (tea.Model, tea.Cmd) {
 	}
 	name, pr, repo := br.Branch.Name, bestPR(m.prs, br.Branch.Name), m.repo
 	if pr != nil && pr.State == "OPEN" {
+		if strings.EqualFold(pr.Mergeable, "CONFLICTING") {
+			m.message, m.messageErr = fmt.Sprintf("PR #%d has merge conflicts — press l to pull latest or R to resolve conflicts", pr.Number), false
+			return m, nil
+		}
 		n := pr.Number
 		m.confirmWith(
 			fmt.Sprintf("Squash-merge PR #%d (%s) into origin/main? [y/N]", n, name),
@@ -936,7 +939,7 @@ func (m model) uncommittedCount() int {
 
 func (m model) agentCommit() (tea.Model, tea.Cmd) {
 	if m.uncommittedCount() == 0 {
-		m.message, m.messageErr = "no uncommitted changes — press A to launch an agent with a custom task", false
+		m.message, m.messageErr = "no uncommitted changes — press A for auto flow, l to pull, R to resolve conflicts", false
 		return m, nil
 	}
 	branch := m.selectedName
@@ -1111,173 +1114,51 @@ func agentLaunchMessage(verb, sid, branch string, res launchResult) string {
 	return msg
 }
 
+func startAgentAndBind(repo, sid, branch, task string) (launchResult, error) {
+	res, err := launchAgentProcess(repo, sid, task, branch)
+	if err != nil {
+		return res, err
+	}
+	if branch != "" {
+		upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
+		updateBindingMeta(repo, branch, sid, task, res.LogPath, res.Launcher, res.PaneID)
+	}
+	return res, nil
+}
+
 func (m model) launchAgent(task, branch string) tea.Cmd {
 	repo := m.repo
 	sid := newAgentSessionID()
 	return func() tea.Msg {
-		res, err := launchAgentProcess(repo, sid, task, branch)
+		res, err := startAgentAndBind(repo, sid, branch, task)
 		if err != nil {
 			return actionDoneMsg{title: "agent launch", output: err.Error(), message: "agent launch failed", err: true}
-		}
-		if branch != "" {
-			upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
-			updateBindingMeta(repo, branch, sid, task, res.LogPath, res.Launcher, res.PaneID)
 		}
 		return actionDoneMsg{message: agentLaunchMessage("launched", sid, branch, res), reload: true}
 	}
 }
 
-func (m model) launchChat(branch string) tea.Cmd {
-	repo := m.repo
-	sid := newAgentSessionID()
-	context := buildAgentChatContext(repo, branch)
+func (m model) pullLatest() tea.Cmd {
+	repo, branch := m.repo, m.selectedName
 	return func() tea.Msg {
-		res, err := launchChatProcess(repo, sid, context)
+		out, err := runCmd(repo, "but", "-C", repo, "pull")
 		if err != nil {
-			return actionDoneMsg{title: "agent chat", output: err.Error(), message: "agent chat launch failed", err: true}
+			return actionDoneMsg{title: "but pull", output: out, message: "pull failed", err: true, reload: true}
 		}
-		if branch != "" {
-			upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
-			updateBindingMeta(repo, branch, sid, "interactive chat", res.LogPath, res.Launcher, res.PaneID)
+		conflicts := strings.Contains(strings.ToLower(out), "conflict")
+		if st, serr := loadButStatus(repo); serr == nil && len(st.ConflictedFiles) > 0 {
+			conflicts = true
 		}
-		return actionDoneMsg{message: agentLaunchMessage("opened", sid, branch, res), reload: true}
-	}
-}
-
-func agentAppendSystemPromptFlag(harness string) string {
-	switch strings.ToLower(strings.TrimSpace(harness)) {
-	case "omp", "oh-my-pi", "oh_my_pi", "pi", "pi-agent", "pi_agent", "claude-code", "claude", "anthropic", "claude_code":
-		return "--append-system-prompt"
-	}
-	return ""
-}
-
-func interactiveAgentArgv(repo, sessionID, context string) ([]string, error) {
-	const sentinel = "__buts_interactive_prompt__"
-	args := []string{"start", "--harness", agentHarness(), "--yolo", "--dry-run", sentinel, "--", "--session-id=" + sessionID}
-	out, err := runCmd(repo, "agent-hooks", args...)
-	if err != nil {
-		return nil, fmt.Errorf("agent-hooks start --dry-run failed: %w: %s", err, strings.TrimSpace(out))
-	}
-	var argv []string
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &argv); err != nil {
-		return nil, fmt.Errorf("parse agent-hooks argv: %w", err)
-	}
-	found := false
-	for i, a := range argv {
-		if a == sentinel {
-			argv = append(argv[:i], argv[i+1:]...)
-			found = true
-			break
+		if !conflicts {
+			return actionDoneMsg{title: "but pull", output: out, message: "pulled latest", reload: true}
 		}
-	}
-	if !found || len(argv) == 0 {
-		return nil, fmt.Errorf("agent-hooks argv missing prompt sentinel: %s", strings.TrimSpace(out))
-	}
-	if flag := agentAppendSystemPromptFlag(agentHarness()); flag != "" {
-		argv = append(argv, flag, context)
-	}
-	return argv, nil
-}
-
-func launchChatProcess(repo, sessionID, context string) (launchResult, error) {
-	argv, err := interactiveAgentArgv(repo, sessionID, context)
-	if err != nil {
-		return launchResult{}, err
-	}
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv("BUTS_LAUNCHER")))
-	if mode == "" {
-		mode = "auto"
-	}
-	var warning string
-
-	if mode == "auto" || mode == "rex" {
-		block := os.Getenv("REX_BLOCK")
-		if block != "" {
-			if _, err := resolveExecutable("rex"); err == nil {
-				paneID, lerr := launchArgvRex(repo, argv, block)
-				if lerr == nil {
-					return launchResult{Launcher: "rex", PaneID: paneID}, nil
-				}
-				if mode == "rex" {
-					return launchResult{}, lerr
-				}
-				warning = "rex: " + lerr.Error()
-			} else if mode == "rex" {
-				return launchResult{}, err
-			}
-		} else if mode == "rex" {
-			return launchResult{}, fmt.Errorf("REX_BLOCK is not set")
+		sid := newAgentSessionID()
+		res, lerr := startAgentAndBind(repo, sid, branch, buildResolveConflictsPrompt(repo, branch))
+		if lerr != nil {
+			return actionDoneMsg{title: "but pull", output: out, message: "pulled with conflicts — agent launch failed: " + lerr.Error(), err: true, reload: true}
 		}
+		return actionDoneMsg{title: "but pull", output: out, message: "pulled with conflicts — " + agentLaunchMessage("launched", sid, branch, res), reload: true}
 	}
-
-	if mode == "auto" || mode == "tmux" {
-		anchor := os.Getenv("TMUX_PANE")
-		if anchor != "" {
-			if _, err := resolveExecutable("tmux"); err == nil {
-				paneID, lerr := launchArgvTmux(repo, argv, anchor)
-				if lerr == nil {
-					return launchResult{Launcher: "tmux", PaneID: paneID}, nil
-				}
-				if mode == "tmux" {
-					return launchResult{}, lerr
-				}
-				if warning == "" {
-					warning = "tmux: " + lerr.Error()
-				}
-			} else if mode == "tmux" {
-				return launchResult{}, err
-			}
-		} else if mode == "tmux" {
-			return launchResult{}, fmt.Errorf("TMUX_PANE is not set")
-		}
-	}
-	if warning != "" {
-		return launchResult{}, fmt.Errorf("interactive chat needs rex or tmux: %s", warning)
-	}
-	return launchResult{}, fmt.Errorf("interactive chat needs rex or tmux (REX_BLOCK/TMUX_PANE not set)")
-}
-
-func launchArgvRex(repo string, argv []string, block string) (string, error) {
-	rexBin, err := resolveExecutable("rex")
-	if err != nil {
-		return "", err
-	}
-	args := []string{
-		"split", "-b", block, "--split=right", "--ratio", "45",
-		"-c", repo, "--label", "agent", "--keep-open", "--json", "--",
-	}
-	args = append(args, argv...)
-	out, err := runCmd(repo, rexBin, args...)
-	if err != nil {
-		if msg := strings.TrimSpace(out); msg != "" {
-			return "", fmt.Errorf("%w: %s", err, msg)
-		}
-		return "", err
-	}
-	var res struct {
-		BlockIDs []string `json:"block_ids"`
-	}
-	if json.Unmarshal([]byte(strings.TrimSpace(out)), &res) == nil && len(res.BlockIDs) > 0 {
-		return res.BlockIDs[0], nil
-	}
-	return "", nil
-}
-
-func launchArgvTmux(repo string, argv []string, anchor string) (string, error) {
-	tmuxBin, err := resolveExecutable("tmux")
-	if err != nil {
-		return "", err
-	}
-	args := []string{"split-window", "-h", "-p", "40", "-P", "-F", "#{pane_id}", "-c", repo, "-t", anchor, shellJoin(argv)}
-	out, err := runCmd(repo, tmuxBin, args...)
-	if err != nil {
-		if msg := strings.TrimSpace(out); msg != "" {
-			return "", fmt.Errorf("%w: %s", err, msg)
-		}
-		return "", err
-	}
-	return strings.TrimSpace(out), nil
 }
 
 func launchAgentProcess(repo, sessionID, prompt, branch string) (launchResult, error) {
@@ -1750,9 +1631,9 @@ func (m model) viewFooter(w int) string {
 	default:
 		switch {
 		case w >= 110:
-			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  m merge  c commit  C agent-commit  A agent  x cleanup  ? help  q quit"
+			hints = "j/k move  gg/G top/bottom  Tab pane  p PR  l pull  m merge  R resolve  c commit  C commit-agent  A auto  x cleanup  ? help  q quit"
 		case w >= 70:
-			hints = "j/k move  Tab pane  p PR  m merge  c commit  A agent  x cleanup  ? help  q quit"
+			hints = "j/k  Tab  p PR  l pull  m merge  R resolve  A auto  x clean  ? help  q quit"
 		default:
 			hints = "j/k  Tab pane  ? help  q quit"
 		}
@@ -2203,15 +2084,17 @@ func helpLines() []string {
 		"Commit and agents",
 		"  c               commit all uncommitted changes (prompts for message; targets selected branch)",
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
-		"                  opens interactively in a Rex split (tmux split fallback), else headless;",
+		"                  opens in a Rex split (tmux split fallback), else headless;",
 		"                  agent groups changes into branches/stacks and binds its but branches",
-		"  A               open an interactive omp chat in a pane with the GitButler/branch contract",
-		"                  injected into its system prompt; type the task in the focused composer",
+		"  A               launch a one-shot auto agent: pull, resolve conflicts, commit, create/update PR,",
+		"                  and merge when the PR is open, mergeable, and checks pass",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
 		"PRs and cleanup",
-		"  p               create PR for selected branch (but pr new)",
+		"  p               create PR for selected branch automatically (but pr new; auto title/body)",
+		"  l               pull latest (but pull); auto-launches an agent to resolve conflicts if any",
+		"  R               launch an agent to resolve all GitButler conflicts (but resolve loop)",
 		"  m               merge PR (gh pr merge --squash --delete-branch);",
 		"                  if no PR exists, offers direct `but merge <branch> --yes`",
 		"  x               cleanup: remove clean worktree, then `but pull` if PR merged",
