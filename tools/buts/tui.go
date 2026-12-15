@@ -946,17 +946,7 @@ func (m model) agentTaskPrompt() (tea.Model, tea.Cmd) {
 			branch = s.Binding.Branch
 		}
 	}
-	m.mode = "input"
-	m.promptLabel = "agent task"
-	m.promptValue = defaultAgentPrompt(branch, m.uncommittedCount() > 0)
-	repo, hasUncommitted := m.repo, m.uncommittedCount() > 0
-	m.promptSubmit = func(task string) tea.Cmd {
-		if task == "" {
-			return func() tea.Msg { return actionDoneMsg{message: "cancelled"} }
-		}
-		return m.launchAgent(buildAgentTaskPrompt(repo, branch, task, hasUncommitted), branch)
-	}
-	return m, nil
+	return m, m.launchChat(branch)
 }
 
 func (m model) curSession() (SessionEntry, bool) {
@@ -965,16 +955,6 @@ func (m model) curSession() (SessionEntry, bool) {
 	}
 	idx := min(max(0, m.sessionIdx), len(m.sessions)-1)
 	return m.sessions[idx], true
-}
-
-func defaultAgentPrompt(branch string, hasUncommitted bool) string {
-	if hasUncommitted {
-		return "Commit all uncommitted changes using the GitButler CLI (`but`), grouping related changes into coherent commits/branches and opening PRs for the resulting work."
-	}
-	if branch != "" {
-		return fmt.Sprintf("Review GitButler branch %q and the current workspace. Use `but` to run checks, resolve conflicts, prepare PRs, and merge/clean up parallel branches as appropriate. Report what changed.", branch)
-	}
-	return "Review the current GitButler workspace, make the needed changes, and commit/PR/clean up parallel branches using `but`. Report what changed."
 }
 
 func selectedBranchContext(branch string) string {
@@ -1008,18 +988,15 @@ func agentPRRule(allowPR bool) string {
 	return "- When the task is complete and checks pass, finish end-to-end: push and open/update PRs with \"but pr new <branch> -m '<title>'\" (for a stack, publish the top branch once with \"but pr new <top-branch> -t\"). \"but pr new\" pushes automatically; do not run a separate push first and never use \"gh pr create\". Do not merge unless the task explicitly asks.\n"
 }
 
-func buildAgentTaskPrompt(repo, branch, task string, hasUncommitted bool) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "You are an autonomous coding agent launched from the buts GitButler TUI in %s.\n\n", repo)
-	fmt.Fprintf(&b, "%s\n", selectedBranchContext(branch))
-	fmt.Fprintf(&b, "\nTask:\n%s\n\n", strings.TrimSpace(task))
-	if hasUncommitted {
-		b.WriteString("Note: this checkout already has uncommitted changes. Do not commit unrelated edits unless the task explicitly asks you to.\n\n")
-	}
-	b.WriteString(agentBranchPlacementRules(false))
-	b.WriteString(agentPRRule(true))
-	b.WriteString("Finish by reporting the branch(es), stack placement, commits, and PR URL(s) you created or updated.\n")
-	return b.String()
+func buildAgentChatContext(repo, branch string) string {
+	return fmt.Sprintf(`You are an interactive coding agent launched from the buts GitButler TUI in %s.
+
+%s
+
+The user will type their task directly in this chat. Wait for their first message before acting; this context is not a task. Once they give you work, carry it through to completion, including checks.
+
+%s%sFinish by reporting the branch(es), stack placement, commits, and PR URL(s) you created or updated.
+`, repo, selectedBranchContext(branch), agentBranchPlacementRules(false), agentPRRule(true))
 }
 
 func commitAgentPrompt(repo, branch string) string {
@@ -1065,6 +1042,40 @@ func agentHarness() string {
 	return "omp"
 }
 
+func agentLaunchMessage(verb, sid, branch string, res launchResult) string {
+	short := sid
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	target := branch
+	if target == "" {
+		target = "workspace"
+	}
+	msg := fmt.Sprintf("%s %s agent %s on %s", verb, agentHarness(), short, target)
+	switch res.Launcher {
+	case "rex":
+		if res.PaneID != "" {
+			msg += " in rex pane " + shortID(res.PaneID, 16)
+		} else {
+			msg += " in rex"
+		}
+	case "tmux":
+		if res.PaneID != "" {
+			msg += " in tmux pane " + res.PaneID
+		} else {
+			msg += " in tmux"
+		}
+	default:
+		if res.LogPath != "" {
+			msg += " (headless) · log " + res.LogPath
+		}
+	}
+	if res.Warning != "" {
+		msg += " (fallback: " + res.Warning + ")"
+	}
+	return msg
+}
+
 func (m model) launchAgent(task, branch string) tea.Cmd {
 	repo := m.repo
 	sid := newAgentSessionID()
@@ -1077,38 +1088,161 @@ func (m model) launchAgent(task, branch string) tea.Cmd {
 			upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
 			updateBindingMeta(repo, branch, sid, task, res.LogPath, res.Launcher, res.PaneID)
 		}
-		short := sid
-		if len(short) > 8 {
-			short = short[:8]
-		}
-		target := branch
-		if target == "" {
-			target = "workspace"
-		}
-		msg := fmt.Sprintf("launched %s agent %s on %s", agentHarness(), short, target)
-		switch res.Launcher {
-		case "rex":
-			if res.PaneID != "" {
-				msg += " in rex pane " + shortID(res.PaneID, 16)
-			} else {
-				msg += " in rex"
-			}
-		case "tmux":
-			if res.PaneID != "" {
-				msg += " in tmux pane " + res.PaneID
-			} else {
-				msg += " in tmux"
-			}
-		default:
-			if res.LogPath != "" {
-				msg += " (headless) · log " + res.LogPath
-			}
-		}
-		if res.Warning != "" {
-			msg += " (fallback: " + res.Warning + ")"
-		}
-		return actionDoneMsg{message: msg, reload: true}
+		return actionDoneMsg{message: agentLaunchMessage("launched", sid, branch, res), reload: true}
 	}
+}
+
+func (m model) launchChat(branch string) tea.Cmd {
+	repo := m.repo
+	sid := newAgentSessionID()
+	context := buildAgentChatContext(repo, branch)
+	return func() tea.Msg {
+		res, err := launchChatProcess(repo, sid, context)
+		if err != nil {
+			return actionDoneMsg{title: "agent chat", output: err.Error(), message: "agent chat launch failed", err: true}
+		}
+		if branch != "" {
+			upsertBinding(repo, branch, sid, repo, agentHarness(), "active")
+			updateBindingMeta(repo, branch, sid, "interactive chat", res.LogPath, res.Launcher, res.PaneID)
+		}
+		return actionDoneMsg{message: agentLaunchMessage("opened", sid, branch, res), reload: true}
+	}
+}
+
+func agentAppendSystemPromptFlag(harness string) string {
+	switch strings.ToLower(strings.TrimSpace(harness)) {
+	case "omp", "oh-my-pi", "oh_my_pi", "pi", "pi-agent", "pi_agent", "claude-code", "claude", "anthropic", "claude_code":
+		return "--append-system-prompt"
+	}
+	return ""
+}
+
+func interactiveAgentArgv(repo, sessionID, context string) ([]string, error) {
+	const sentinel = "__buts_interactive_prompt__"
+	args := []string{"start", "--harness", agentHarness(), "--yolo", "--dry-run", sentinel, "--", "--session-id=" + sessionID}
+	out, err := runCmd(repo, "agent-hooks", args...)
+	if err != nil {
+		return nil, fmt.Errorf("agent-hooks start --dry-run failed: %w: %s", err, strings.TrimSpace(out))
+	}
+	var argv []string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &argv); err != nil {
+		return nil, fmt.Errorf("parse agent-hooks argv: %w", err)
+	}
+	found := false
+	for i, a := range argv {
+		if a == sentinel {
+			argv = append(argv[:i], argv[i+1:]...)
+			found = true
+			break
+		}
+	}
+	if !found || len(argv) == 0 {
+		return nil, fmt.Errorf("agent-hooks argv missing prompt sentinel: %s", strings.TrimSpace(out))
+	}
+	if flag := agentAppendSystemPromptFlag(agentHarness()); flag != "" {
+		argv = append(argv, flag, context)
+	}
+	return argv, nil
+}
+
+func launchChatProcess(repo, sessionID, context string) (launchResult, error) {
+	argv, err := interactiveAgentArgv(repo, sessionID, context)
+	if err != nil {
+		return launchResult{}, err
+	}
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv("BUTS_LAUNCHER")))
+	if mode == "" {
+		mode = "auto"
+	}
+	var warning string
+
+	if mode == "auto" || mode == "rex" {
+		block := os.Getenv("REX_BLOCK")
+		if block != "" {
+			if _, err := resolveExecutable("rex"); err == nil {
+				paneID, lerr := launchArgvRex(repo, argv, block)
+				if lerr == nil {
+					return launchResult{Launcher: "rex", PaneID: paneID}, nil
+				}
+				if mode == "rex" {
+					return launchResult{}, lerr
+				}
+				warning = "rex: " + lerr.Error()
+			} else if mode == "rex" {
+				return launchResult{}, err
+			}
+		} else if mode == "rex" {
+			return launchResult{}, fmt.Errorf("REX_BLOCK is not set")
+		}
+	}
+
+	if mode == "auto" || mode == "tmux" {
+		anchor := os.Getenv("TMUX_PANE")
+		if anchor != "" {
+			if _, err := resolveExecutable("tmux"); err == nil {
+				paneID, lerr := launchArgvTmux(repo, argv, anchor)
+				if lerr == nil {
+					return launchResult{Launcher: "tmux", PaneID: paneID}, nil
+				}
+				if mode == "tmux" {
+					return launchResult{}, lerr
+				}
+				if warning == "" {
+					warning = "tmux: " + lerr.Error()
+				}
+			} else if mode == "tmux" {
+				return launchResult{}, err
+			}
+		} else if mode == "tmux" {
+			return launchResult{}, fmt.Errorf("TMUX_PANE is not set")
+		}
+	}
+	if warning != "" {
+		return launchResult{}, fmt.Errorf("interactive chat needs rex or tmux: %s", warning)
+	}
+	return launchResult{}, fmt.Errorf("interactive chat needs rex or tmux (REX_BLOCK/TMUX_PANE not set)")
+}
+
+func launchArgvRex(repo string, argv []string, block string) (string, error) {
+	rexBin, err := resolveExecutable("rex")
+	if err != nil {
+		return "", err
+	}
+	args := []string{
+		"split", "-b", block, "--split=right", "--ratio", "45",
+		"-c", repo, "--label", "agent", "--keep-open", "--json", "--",
+	}
+	args = append(args, argv...)
+	out, err := runCmd(repo, rexBin, args...)
+	if err != nil {
+		if msg := strings.TrimSpace(out); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	var res struct {
+		BlockIDs []string `json:"block_ids"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(out)), &res) == nil && len(res.BlockIDs) > 0 {
+		return res.BlockIDs[0], nil
+	}
+	return "", nil
+}
+
+func launchArgvTmux(repo string, argv []string, anchor string) (string, error) {
+	tmuxBin, err := resolveExecutable("tmux")
+	if err != nil {
+		return "", err
+	}
+	args := []string{"split-window", "-h", "-p", "40", "-P", "-F", "#{pane_id}", "-c", repo, "-t", anchor, shellJoin(argv)}
+	out, err := runCmd(repo, tmuxBin, args...)
+	if err != nil {
+		if msg := strings.TrimSpace(out); msg != "" {
+			return "", fmt.Errorf("%w: %s", err, msg)
+		}
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
 }
 
 func launchAgentProcess(repo, sessionID, prompt, branch string) (launchResult, error) {
@@ -2036,8 +2170,8 @@ func helpLines() []string {
 		"  C               launch an omp agent via agent-hooks to commit all uncommitted changes;",
 		"                  opens interactively in a Rex split (tmux split fallback), else headless;",
 		"                  agent groups changes into branches/stacks and binds its but branches",
-		"  A               launch an omp agent with a custom task prompt (branch, stack, commit, PR);",
-		"                  selected branch is an anchor; agent creates parallel/stacked branches as deps require",
+		"  A               open an interactive omp chat in a pane with the GitButler/branch contract",
+		"                  injected into its system prompt; type the task in the focused composer",
 		"                  BUTS_LAUNCHER=auto|rex|tmux|headless; BUTS_AGENT_HARNESS=omp (default)",
 		"                  Enter on a session shows binding JSON plus log tail (headless launches)",
 		"",
