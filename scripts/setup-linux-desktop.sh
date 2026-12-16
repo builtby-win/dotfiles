@@ -5,7 +5,7 @@
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-KEYD_SOURCE="$DOTFILES_DIR/linux/keyd/default.conf"
+KEYD_DIR="$DOTFILES_DIR/linux/keyd"
 
 REPO_PACKAGES=(
   ghostty
@@ -41,11 +41,15 @@ echo "==> Setting Helium as the default browser"
 # read-back check fails unless it only sees mimeapps.list (same override as `omarchy default browser`).
 env -u BROWSER XDG_CURRENT_DESKTOP= xdg-settings set default-web-browser helium.desktop
 
-echo "==> Validating keyd config"
-keyd check "$KEYD_SOURCE"
+echo "==> Validating keyd configs"
+for conf in "$KEYD_DIR"/*.conf; do
+  keyd check "$conf"
+done
 
-echo "==> Installing keyd config and starting the service"
-sudo install -Dm644 "$KEYD_SOURCE" /etc/keyd/default.conf
+echo "==> Installing keyd configs and starting the service"
+for conf in "$KEYD_DIR"/*.conf; do
+  sudo install -Dm644 "$conf" "/etc/keyd/$(basename "$conf")"
+done
 sudo systemctl enable --now keyd
 sudo keyd reload
 
