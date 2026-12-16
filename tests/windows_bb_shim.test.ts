@@ -17,8 +17,6 @@ describe('Windows bb command shim', () => {
     expect(content).toContain('"update"');
     expect(content).toContain('"setup"');
     expect(content).toContain('"status"');
-    expect(content).toContain('"kanata"');
-    expect(content).toContain('"kanata-install"');
   });
 
   it('initializes fnm before checking pnpm status', () => {

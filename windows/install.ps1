@@ -34,68 +34,6 @@ function Initialize-NodeSession {
     }
 }
 
-function Install-KanataCli {
-    if (Get-Command kanata -ErrorAction SilentlyContinue) {
-        return
-    }
-
-    $kanataBinDir = Join-Path $dotfilesDir "windows/bin"
-    if (!(Test-Path $kanataBinDir)) { New-Item -ItemType Directory $kanataBinDir -Force | Out-Null }
-    $kanataDest = Join-Path $kanataBinDir "kanata.exe"
-    $arch = if ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) { "arm64" } else { "x64" }
-    $zipUrl = "https://github.com/jtroo/kanata/releases/download/v1.11.0/windows-binaries-$arch.zip"
-    $tmpZip = Join-Path $env:TEMP "kanata-windows-$arch.zip"
-    $tmpDir = Join-Path $env:TEMP "kanata-windows-$arch"
-
-    try {
-        Write-Step "Installing Kanata CLI from GitHub release"
-        if (Test-Path $tmpZip) { Remove-Item $tmpZip -Force }
-        if (Test-Path $tmpDir) { Remove-Item $tmpDir -Recurse -Force }
-        Invoke-WebRequest -Uri $zipUrl -OutFile $tmpZip
-        Expand-Archive -Path $tmpZip -DestinationPath $tmpDir -Force
-
-        $candidate = Get-ChildItem -Path $tmpDir -Recurse -Filter "kanata_windows_tty_winIOv2_$arch.exe" | Select-Object -First 1
-        if (!$candidate) {
-            $candidate = Get-ChildItem -Path $tmpDir -Recurse -Filter "kanata_windows_tty_winIOv2*.exe" | Select-Object -First 1
-        }
-        if (!$candidate) {
-            throw "No suitable Kanata tty winIOv2 binary found in release archive."
-        }
-
-        Copy-Item -Path $candidate.FullName -Destination $kanataDest -Force
-        Refresh-Path
-        if (Get-Command kanata -ErrorAction SilentlyContinue) {
-            return
-        }
-    } catch {
-        Write-Host "WARN: Kanata release install failed: $_" -ForegroundColor Yellow
-    }
-
-    Refresh-Path
-    if (!(Get-Command cargo -ErrorAction SilentlyContinue)) {
-        Write-Host "WARN: cargo not found; Kanata CLI could not be installed." -ForegroundColor Yellow
-        return
-    }
-
-    Write-Step "Installing Kanata CLI with cargo"
-    cargo install kanata
-    if ($LASTEXITCODE -eq 0) {
-        Refresh-Path
-        return
-    }
-
-    Write-Host "WARN: Kanata CLI install failed. Cleaning Cargo cache and retrying once." -ForegroundColor Yellow
-    $anyhowCache = Join-Path $HOME ".cargo/registry/src"
-    if (Test-Path $anyhowCache) {
-        Get-ChildItem -Path $anyhowCache -Recurse -Directory -Filter "anyhow-*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    cargo install kanata --force
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "WARN: Kanata CLI install still failed. Run later: cargo install kanata --force" -ForegroundColor Yellow
-    }
-    Refresh-Path
-}
-
 function Add-UserPath {
     param([string]$PathToAdd)
 
@@ -181,9 +119,8 @@ Write-Host "Starting Windows Dotfiles Bootstrap..." -ForegroundColor Cyan
 Write-Host "This will:" -ForegroundColor Cyan
 Write-Host " - ensure winget, git, and core CLI packages are available" -ForegroundColor Cyan
 Write-Host " - clone or update the dotfiles repo" -ForegroundColor Cyan
-Write-Host " - link PowerShell, Starship, and Kanata configs" -ForegroundColor Cyan
-Write-Host " - copy AI tool templates" -ForegroundColor Cyan
-Write-Host " - leave optional apps for the interactive setup" -ForegroundColor Cyan
+Write-Host " - link PowerShell and Starship configs" -ForegroundColor Cyan
+Write-Host " - leave terminals, editors, AI CLIs, and other apps for the interactive setup" -ForegroundColor Cyan
 
 # 1. Check for Winget
 if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
@@ -238,9 +175,6 @@ $env:DOTFILES_DIR = $dotfilesDir
 # 4.0.2 Node session tools
 Initialize-NodeSession
 
-# 4.0.3 Kanata CLI
-Install-KanataCli
-
 # 4.1 Starship
 $starshipConfigDir = Join-Path $HOME ".config"
 if (!(Test-Path $starshipConfigDir)) { New-Item -ItemType Directory $starshipConfigDir }
@@ -248,16 +182,6 @@ $starshipSource = Join-Path $dotfilesDir "chezmoi/dot_config/starship.toml"
 $starshipDest = Join-Path $starshipConfigDir "starship.toml"
 Write-Host "Linking starship.toml..." -ForegroundColor Yellow
 Set-DotfileLink $starshipSource $starshipDest
-
-# 4.1.1 Kanata
-$kanataConfigDir = Join-Path $starshipConfigDir "kanata"
-if (!(Test-Path $kanataConfigDir)) { New-Item -ItemType Directory $kanataConfigDir }
-$kanataSource = Join-Path $dotfilesDir "windows/kanata.kbd"
-$kanataDest = Join-Path $kanataConfigDir "kanata.kbd"
-if (Test-Path $kanataSource) {
-    Write-Host "Linking kanata.kbd..." -ForegroundColor Yellow
-    Set-DotfileLink $kanataSource $kanataDest
-}
 
 # 4.1.2 PowerShell profile
 Write-Host "Linking PowerShell profile..." -ForegroundColor Yellow
@@ -282,40 +206,6 @@ if (Test-Path $tmuxSourceDir) {
     }
     Set-DotfileLink $tmuxBootstrapSource $tmuxBootstrapDest
 }
-
-# 4.2 AI Tools (Claude, Cursor, OpenCode, Codex, Gemini) with backups
-function Sync-AiToolTemplates {
-    param(
-        [string]$Name,
-        [string]$SourceDir,
-        [string]$TargetDir
-    )
-
-    if (!(Test-Path $SourceDir)) { return }
-    if (!(Test-Path $TargetDir)) { New-Item -ItemType Directory $TargetDir -Force | Out-Null }
-
-    $backupDir = Join-Path $HOME ".builtby.win/temp/backups"
-    $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    Write-Host "Copying $Name templates to $TargetDir..." -ForegroundColor Yellow
-    Get-ChildItem -Path $SourceDir -Recurse -File | ForEach-Object {
-        $relPath = $_.FullName.Substring($SourceDir.Length).TrimStart('\', '/')
-        $destPath = Join-Path $TargetDir $relPath
-        $destParent = Split-Path $destPath
-        if (!(Test-Path $destParent)) { New-Item -ItemType Directory $destParent -Force | Out-Null }
-        if (Test-Path $destPath) {
-            if (!(Test-Path $backupDir)) { New-Item -ItemType Directory $backupDir -Force | Out-Null }
-            $safeName = ($relPath -replace '[\\/]', '__')
-            Copy-Item -Path $destPath -Destination (Join-Path $backupDir "${Name}__${safeName}.dotfiles-backup.${timestamp}") -Force
-        }
-        Copy-Item -Path $_.FullName -Destination $destPath -Force
-    }
-}
-
-Sync-AiToolTemplates "Claude" (Join-Path $dotfilesDir "ai/tool-settings/claude") (Join-Path $HOME ".claude")
-Sync-AiToolTemplates "Cursor" (Join-Path $dotfilesDir "ai/tool-settings/cursor") (Join-Path $HOME ".cursor")
-Sync-AiToolTemplates "OpenCode" (Join-Path $dotfilesDir "ai/tool-settings/opencode") (Join-Path $HOME ".config/opencode")
-Sync-AiToolTemplates "Codex" (Join-Path $dotfilesDir "ai/tool-settings/codex") (Join-Path $HOME ".codex")
-Sync-AiToolTemplates "Gemini" (Join-Path $dotfilesDir "ai/tool-settings/gemini") (Join-Path $HOME ".gemini")
 
 # 5. Finalizing
 Write-Ok "Bootstrap complete."

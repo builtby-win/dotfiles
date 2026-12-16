@@ -62,7 +62,7 @@ Use the agent's interactive question tool for the choices below. Ask only questi
    - I will open a new terminal
    - Do not refresh yet
 
-On Windows, use the equivalent questions from `setup-windows.ts`: run `windows/install.ps1`, choose terminals, editors, AI CLIs, and additional tools, then choose whether to configure Kanata autostart. Keep macOS/Linux-only choices out of the Windows prompt.
+On Windows, use the equivalent questions from `setup-windows.ts`: run `windows/install.ps1`, then choose terminals, editors, AI CLIs, and additional tools. Keep macOS/Linux-only choices out of the Windows prompt.
 
 ## Command mapping
 

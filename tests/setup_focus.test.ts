@@ -21,6 +21,16 @@ describe('focused setup defaults', () => {
     expect(content).toContain('Installing Codex CLI...');
   });
 
+  it('asks which AI CLIs to install (Claude Code, Codex, Oh My Pi, Antigravity) and does not default to Cursor', () => {
+    const content = readSetupSource();
+
+    expect(content).toContain('Which AI coding CLIs do you want?');
+    expect(content).toContain('const aiOrder = ["claude", "codex", "omp", "agy"];');
+    expect(content).toContain('{ name: "Antigravity CLI", value: "agy", brewName: "", checked: false');
+    expect(content).toContain('installCommand: "curl -fsSL https://antigravity.google/cli/install.sh | bash"');
+    expect(content).toContain('{ name: "Cursor", value: "cursor", brewName: "cursor", cask: true, configs: ["cursor"], checked: false');
+  });
+
   it('offers Oh My Pi, Herdr, and Conductor through supported installers', () => {
     const setup = readSetupSource();
     const brewfile = fs.readFileSync(path.resolve(__dirname, '../Brewfile'), 'utf-8');

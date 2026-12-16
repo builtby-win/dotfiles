@@ -9,29 +9,35 @@ describe('Windows Package Manifest (packages.json)', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
   });
 
-  it('should contain the core required tools', () => {
+  it('should contain only the base shell tools in the core manifest', () => {
     const content = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-    const required = [
+    expect([...content.packages].sort()).toEqual([
+      'BurntSushi.ripgrep.MSVC',
+      'Git.Git',
+      'Microsoft.PowerShell',
+      'Schniz.fnm',
       'Starship.Starship',
       'ajeetdsouza.zoxide',
-      'junegunn.fzf',
-      'BurntSushi.ripgrep.MSVC',
-      'sharkdp.bat',
       'eza-community.eza',
-      'Schniz.fnm',
       'gerardog.gsudo',
-      'Git.Git',
-      'Neovim.Neovim',
-      'Microsoft.PowerShell',
-      'Microsoft.WindowsTerminal',
-      'Warp.Warp',
-      'marlocarlo.psmux',
-      'jtroo.kanata_gui',
-      'Rustlang.Rustup',
+      'junegunn.fzf',
+      'sharkdp.bat',
+    ]);
+  });
+
+  it('should leave terminals, editors, and apps to the interactive picker', () => {
+    const content = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+    for (const id of [
       'Anysphere.Cursor',
-      'MoonlightGameStreamingProject.Moonlight'
-    ];
-    
-    expect(content.packages).toEqual(expect.arrayContaining(required));
+      'jtroo.kanata_gui',
+      'Warp.Warp',
+      'Microsoft.WindowsTerminal',
+      'marlocarlo.psmux',
+      'Neovim.Neovim',
+      'Rustlang.Rustup',
+      'MoonlightGameStreamingProject.Moonlight',
+    ]) {
+      expect(content.packages).not.toContain(id);
+    }
   });
 });

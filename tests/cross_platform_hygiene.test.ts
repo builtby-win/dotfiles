@@ -83,7 +83,8 @@ describe("cross-platform hygiene", () => {
     const winInstall = fs.readFileSync(path.join(REPO_ROOT, "windows/install.ps1"), "utf-8");
     expect(winInstall).toContain("$env:DOTFILES_DIR");
     expect(winInstall).toContain("executable_*");
-    expect(winInstall).toContain('Join-Path $HOME ".claude"');
-    expect(winInstall).toContain('Join-Path $HOME ".cursor"');
+    const aiSync = fs.readFileSync(path.join(REPO_ROOT, "windows/sync-ai-templates.ps1"), "utf-8");
+    expect(aiSync).toContain('Join-Path $HOME ".claude"');
+    expect(aiSync).not.toContain('.cursor');
   });
 });

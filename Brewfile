@@ -27,7 +27,6 @@ cask "conductor"       # Parallel coding agents in isolated workspaces
 # Terminals & Editors
 cask "iterm2"
 cask "visual-studio-code"
-cask "cursor"
 
 # AI Tools
 
@@ -43,6 +42,7 @@ cask "bettertouchtool"  # Trackpad/keyboard customization
 cask "bitwarden"        # Password manager
 
 # Browsers
+cask "helium-browser"  # Recommended default browser
 cask "google-chrome"
 cask "arc"
 cask "orion"

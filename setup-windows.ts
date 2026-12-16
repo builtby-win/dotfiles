@@ -128,7 +128,7 @@ async function runSetup() {
   console.log("");
   console.log(`${colors.cyan}${colors.bold}=== Windows Dotfiles Setup ===${colors.reset}`);
   console.log("This script configures a Unix-like Windows development environment.");
-  console.log("Core setup installs the package manifest, links shell/key configs, and copies AI tool templates.");
+  console.log("Core setup installs the base shell tools (git, PowerShell, starship, zoxide, fzf, ripgrep, bat, eza, fnm) and links shell configs.");
   console.log("Optional installs are selected interactively.");
   console.log("");
 
@@ -161,9 +161,13 @@ async function runSetup() {
 
   const terminalChoices = markInstalled([
     { name: "Warp (beginner-friendly)", value: "warp", wingetId: "Warp.Warp" },
-    { name: "Windows Terminal (if missing)", value: "windows_terminal", wingetId: "Microsoft.WindowsTerminal", command: "wt.exe" },
+    { name: "Windows Terminal", value: "windows_terminal", wingetId: "Microsoft.WindowsTerminal", command: "wt.exe" },
     { name: "WezTerm (power users)", value: "wezterm", wingetId: "wez.wezterm", command: "wezterm.exe" },
     { name: "Alacritty (minimal, fast)", value: "alacritty", wingetId: "Alacritty.Alacritty", command: "alacritty.exe" },
+  ]);
+
+  const browserChoices = markInstalled([
+    { name: "Helium (recommended default browser)", value: "helium", wingetId: "ImputNet.Helium", checked: true },
   ]);
 
   const editorChoices = markInstalled([
@@ -171,23 +175,30 @@ async function runSetup() {
   ]);
 
   const aiChoices = markInstalled([
-    { name: "Gemini CLI (npm)", value: "gemini", command: "gemini.cmd" },
     { name: "Claude Code (PowerShell installer)", value: "claude", command: "claude.exe", checked: true },
-    { name: "OpenCode CLI (npm)", value: "opencode", command: "opencode.cmd", checked: true },
+    { name: "Codex CLI (npm)", value: "codex", command: "codex.cmd" },
     { name: "Oh My Pi (PowerShell installer)", value: "omp", command: "omp.exe", checked: true },
+    { name: "Antigravity CLI (PowerShell installer)", value: "agy", command: "agy.exe" },
+    { name: "OpenCode CLI (npm)", value: "opencode", command: "opencode.cmd", checked: true },
+    { name: "Gemini CLI (npm)", value: "gemini", command: "gemini.cmd" },
   ]);
 
   const miscChoices = markInstalled([
     { name: "PowerShell 7 (recommended shell)", value: "powershell", wingetId: "Microsoft.PowerShell", command: "pwsh.exe" },
     { name: "psmux (tmux for Windows)", value: "psmux", wingetId: "marlocarlo.psmux", command: "psmux.exe" },
-    { name: "Kanata GUI (keyboard remapping)", value: "kanata_gui", wingetId: "jtroo.kanata_gui" },
-    { name: "Rustup (for kanata CLI builds)", value: "rustup", wingetId: "Rustlang.Rustup", command: "rustup.exe" },
     { name: "Python 3 (required for antigravity)", value: "python", wingetId: "Python.Python.3", command: "python.exe" },
   ]);
 
   const selectedTerminals = await checkbox({
     message: "Select terminals to install:",
     choices: terminalChoices,
+    pageSize: 10,
+    loop: false,
+  });
+
+  const selectedBrowsers = await checkbox({
+    message: "Select browsers to install:",
+    choices: browserChoices,
     pageSize: 10,
     loop: false,
   });
@@ -215,6 +226,7 @@ async function runSetup() {
 
   const anySelected =
     selectedTerminals.length ||
+    selectedBrowsers.length ||
     selectedEditors.length ||
     selectedAiTools.length ||
     selectedMisc.length;
@@ -226,10 +238,11 @@ async function runSetup() {
 
   const wingetNeeded =
     selectedTerminals.length ||
+    selectedBrowsers.length ||
     selectedEditors.length ||
     selectedMisc.length;
   const npmNeeded =
-    selectedAiTools.includes("gemini") || selectedAiTools.includes("opencode");
+    selectedAiTools.includes("codex") || selectedAiTools.includes("gemini") || selectedAiTools.includes("opencode");
 
   const wingetOk = !wingetNeeded || ensureWinget();
   const npmOk = !npmNeeded || ensureNpm();
@@ -242,6 +255,10 @@ async function runSetup() {
       if (item === "alacritty") installWingetApp("Alacritty", "Alacritty.Alacritty");
     }
 
+    for (const item of selectedBrowsers) {
+      if (item === "helium") installWingetApp("Helium", "ImputNet.Helium");
+    }
+
     for (const item of selectedEditors) {
       if (item === "vscode") installWingetApp("Visual Studio Code", "Microsoft.VisualStudioCode");
     }
@@ -249,8 +266,6 @@ async function runSetup() {
     for (const item of selectedMisc) {
       if (item === "powershell") installWingetApp("PowerShell 7", "Microsoft.PowerShell");
       if (item === "psmux") installWingetApp("psmux", "marlocarlo.psmux");
-      if (item === "kanata_gui") installWingetApp("Kanata GUI", "jtroo.kanata_gui");
-      if (item === "rustup") installWingetApp("Rustup", "Rustlang.Rustup");
       if (item === "python") {
         installWingetAppWithFallback("Python 3", [
           "Python.Python.3",
@@ -274,14 +289,31 @@ async function runSetup() {
       log.warn("Oh My Pi install failed");
     }
   }
+  if (selectedAiTools.includes("agy")) {
+    log.step("Installing Antigravity CLI...");
+    if (runCommand("powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://antigravity.google/cli/install.ps1 | iex\"")) {
+      log.ok("Antigravity CLI installed");
+    } else {
+      log.warn("Antigravity CLI install failed");
+    }
+  }
 
   if (npmOk) {
+    if (selectedAiTools.includes("codex")) {
+      installNpmGlobal("Codex CLI", "npm install -g @openai/codex");
+    }
     if (selectedAiTools.includes("gemini")) {
       installNpmGlobal("Gemini CLI", "npm install -g @google/gemini-cli@latest");
     }
     if (selectedAiTools.includes("opencode")) {
       installNpmGlobal("OpenCode CLI", "npm i -g opencode-ai");
     }
+  }
+
+  const templateTools = selectedAiTools.filter((tool) => ["claude", "codex", "opencode", "gemini"].includes(tool));
+  if (templateTools.length > 0) {
+    log.step(`Copying AI tool templates for: ${templateTools.join(", ")}`);
+    runCommand(`powershell -NoProfile -ExecutionPolicy Bypass -File "${join(DOTFILES_DIR, "windows", "sync-ai-templates.ps1")}" -Tools ${templateTools.join(",")}`);
   }
 
   log.ok("Optional installs complete.");

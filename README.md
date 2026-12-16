@@ -238,11 +238,11 @@ dotfiles/
 ├── scripts/              # Helper scripts (chezmoi apply, app sync/restore, defaults)
 │
 ├── ai/
-│   ├── tool-settings/    # Copied into ~/ by `bb setup` (Claude, Codex, Gemini, OpenCode, Cursor)
+│   ├── tool-settings/    # Copied into ~/ by `bb setup` (Claude, Codex, Gemini, OpenCode)
 │   └── repo-rules/       # Symlinked into repos by `agent-link` (CLAUDE.md, GEMINI.md, AGENTS.md)
 ├── Brewfile              # macOS app installation
 ├── assets/app-exports/   # Native restore artifacts for macOS apps
-├── windows/              # Windows-specific configs (profiles, kanata, packages)
+├── windows/              # Windows-specific configs (profiles, packages)
 │
 ├── tests/                # Test suite (bootstrap, modules, setup flows, platforms)
 └── docs/                 # Module documentation; `docs/archive/` holds old plans
@@ -343,8 +343,6 @@ Utility scripts in `scripts/`:
 Windows-specific files live in `windows/`:
 
 - `install.ps1` — Main Windows setup and package installation
-- `kanata.kbd` — Keybindings config for Windows equivalent of Karabiner
-- `kanata-autostart.ps1` — Autostart kanata as a service
 - `Microsoft.PowerShell_profile.ps1` — PowerShell profile (aliases, functions, shell setup)
 - `packages.json` — Winget/scoop package list
 - `profile/` — Windows profile directory structure

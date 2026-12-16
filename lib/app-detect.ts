@@ -175,20 +175,43 @@ export async function selectFocusedWorkflowApps(
   console.log(`  ${colors.dim}Focused setup starts with the recommended AI/dev workflow selected, including OpenCode. Codex and Ghostty stay optional.${colors.reset}`);
   console.log("");
 
-  return checkbox({
+  const toChoice = (app: App) => {
+    const state = appStates.get(app.value) ?? "not_installed";
+    return {
+      name: formatAppChoiceName(app, state),
+      value: app.value,
+      checked: state !== "not_installed" || (app.checked ?? false),
+      disabled: false,
+    };
+  };
+
+  const aiOrder = ["claude", "codex", "omp", "agy"];
+  const aiRank = (value: string) => {
+    const index = aiOrder.indexOf(value);
+    return index === -1 ? aiOrder.length : index;
+  };
+  const aiApps = selectableApps
+    .filter((app) => app.category === "ai")
+    .sort((a, b) => aiRank(a.value) - aiRank(b.value));
+  const otherApps = selectableApps.filter((app) => app.category !== "ai");
+
+  const selectedOthers = await checkbox({
     message: `Select ${installItemLabel} for the full AI/dev workflow:`,
-    choices: selectableApps.map((app) => {
-      const state = appStates.get(app.value) ?? "not_installed";
-      return {
-        name: formatAppChoiceName(app, state),
-        value: app.value,
-        checked: state !== "not_installed" || (app.checked ?? false),
-        disabled: false,
-      };
-    }),
+    choices: otherApps.map(toChoice),
     pageSize: 20,
     loop: false,
   });
+
+  if (aiApps.length === 0) return selectedOthers;
+
+  const selectedAi = await checkbox({
+    message: "Which AI coding CLIs do you want? (Claude Code, Codex, Oh My Pi, Antigravity):",
+    choices: aiApps.map(toChoice),
+    pageSize: 20,
+    loop: false,
+  });
+
+  return [...selectedOthers, ...selectedAi];
 }
 
 export function isAppInstalled(app: App): boolean {

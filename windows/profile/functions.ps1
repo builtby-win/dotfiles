@@ -187,11 +187,6 @@ function bb {
             Write-Host "  bb update         Pull updates and reapply Windows setup"
             Write-Host "  bb setup          Run the interactive Windows setup"
             Write-Host "  bb status         Show Windows setup status"
-            Write-Host "  bb kanata         Run Kanata with the Windows config"
-            Write-Host "  bb kanata-debug   Run Kanata with debug output"
-            Write-Host "  bb kanata-install Install Kanata login autostart task"
-            Write-Host "  bb kanata-uninstall Remove Kanata login autostart task"
-            Write-Host "  bb kanata-status  Show Kanata autostart task status"
             Write-Host "  bb help           Show this help"
         }
         "update" { bbup }
@@ -208,50 +203,14 @@ function bb {
             Initialize-NodeSession
             Write-Host "Dotfiles: $dotfilesDir"
             Write-Host "PowerShell: $($PSVersionTable.PSVersion)"
-            foreach ($cmd in @("git", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux", "kanata")) {
+            foreach ($cmd in @("git", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux")) {
                 $found = Get-Command $cmd -ErrorAction SilentlyContinue
                 if ($found) { Write-Host "OK: $cmd -> $($found.Source)" -ForegroundColor Green }
                 else { Write-Host "MISS: $cmd" -ForegroundColor Yellow }
             }
         }
-        "kanata" { kanata-start }
-        "kanata-debug" { kanata-debug }
-        "kanata-install" { kanata-autostart install }
-        "kanata-uninstall" { kanata-autostart uninstall }
-        "kanata-status" { kanata-autostart status }
         default { Write-Host "Unknown bb command: $Command" -ForegroundColor Red; bb help; return 1 }
     }
-}
-
-function kanata-start {
-    $config = Join-Path $HOME ".config/kanata/kanata.kbd"
-    if (!(Test-Path $config)) {
-        Write-Host "Kanata config not found: $config" -ForegroundColor Red
-        return 1
-    }
-    kanata --cfg $config
-}
-
-function kanata-debug {
-    $config = Join-Path $HOME ".config/kanata/kanata.kbd"
-    if (!(Test-Path $config)) {
-        Write-Host "Kanata config not found: $config" -ForegroundColor Red
-        return 1
-    }
-    kanata --debug --cfg $config
-}
-
-function kanata-autostart {
-    param([ValidateSet("install", "uninstall", "status")][string]$Action = "install")
-
-    $dotfilesDir = Get-DotfilesDir
-    if (!$dotfilesDir) {
-        Write-Host "Dotfiles directory not found. Re-run the bootstrap." -ForegroundColor Red
-        return 1
-    }
-
-    $script = Join-Path $dotfilesDir "windows/kanata-autostart.ps1"
-    powershell -NoProfile -ExecutionPolicy Bypass -File $script -Action $Action
 }
 
 # 5. Vibe shortcuts

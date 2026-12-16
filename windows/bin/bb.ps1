@@ -25,22 +25,6 @@ function Get-DotfilesDir {
     return $null
 }
 
-function Invoke-Kanata {
-    param([switch]$Debug)
-
-    $config = Join-Path $HOME ".config/kanata/kanata.kbd"
-    if (!(Test-Path $config)) {
-        Write-Host "Kanata config not found: $config" -ForegroundColor Red
-        exit 1
-    }
-
-    if ($Debug) {
-        kanata --debug --cfg $config
-    } else {
-        kanata --cfg $config
-    }
-}
-
 function Refresh-PathFromRegistry {
     $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 }
@@ -81,11 +65,6 @@ switch ($Command) {
         Write-Host "  bb setup            Run the interactive Windows setup"
         Write-Host "  bb setup revert     Restore files from setup backups"
         Write-Host "  bb status           Show Windows setup status"
-        Write-Host "  bb kanata           Run Kanata with the Windows config"
-        Write-Host "  bb kanata-debug     Run Kanata with debug output"
-        Write-Host "  bb kanata-install   Install Kanata login autostart task"
-        Write-Host "  bb kanata-uninstall Remove Kanata login autostart task"
-        Write-Host "  bb kanata-status    Show Kanata autostart task status"
         Write-Host "  bb help             Show this help"
     }
     "update" {
@@ -105,25 +84,11 @@ switch ($Command) {
         Initialize-NodeSession
         Write-Host "Dotfiles: $dotfilesDir"
         Write-Host "PowerShell: $($PSVersionTable.PSVersion)"
-        foreach ($cmd in @("git", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux", "kanata")) {
+        foreach ($cmd in @("git", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux")) {
             $found = Get-Command $cmd -ErrorAction SilentlyContinue
             if ($found) { Write-Host "OK: $cmd -> $($found.Source)" -ForegroundColor Green }
             else { Write-Host "MISS: $cmd" -ForegroundColor Yellow }
         }
-    }
-    "kanata" { Invoke-Kanata }
-    "kanata-debug" { Invoke-Kanata -Debug }
-    "kanata-install" {
-        if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }
-        powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dotfilesDir "windows/kanata-autostart.ps1") -Action install
-    }
-    "kanata-uninstall" {
-        if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }
-        powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dotfilesDir "windows/kanata-autostart.ps1") -Action uninstall
-    }
-    "kanata-status" {
-        if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }
-        powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dotfilesDir "windows/kanata-autostart.ps1") -Action status
     }
     default {
         Write-Host "Unknown bb command: $Command" -ForegroundColor Red

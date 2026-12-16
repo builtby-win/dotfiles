@@ -36,20 +36,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\dotfiles\windows\upda
 ## What gets configured
 
 - Starship prompt (linked to dotfiles config)
-- Kanata keyboard config (linked to dotfiles config)
 - PowerShell profile and helper functions (linked to dotfiles config)
 - PowerShell profile with zoxide, fnm, and fzf keybindings
 - tmux/psmux config copied to `.config/tmux` with `.tmux.conf` linked
 - Unix-like aliases (`ls`, `cat`, `grep`, `sudo`)
-- AI tool templates for Claude Code and Cursor
+- AI tool templates for the AI CLIs you select (Claude Code, OpenCode, Codex, Gemini)
 
 ## Optional installs (prompted)
 
-- Terminals: Warp, Windows Terminal, WezTerm, Alacritty
-- Editor: Cursor
-- AI CLIs: Gemini CLI, Claude Code, OpenCode
+- Terminals: Warp, Windows Terminal, WezTerm, Alacritty (Ghostty has no Windows build, so it is not offered)
+- Browser: Helium (preselected as the recommended default browser)
+- Editor: Visual Studio Code (not preselected)
+- AI CLIs: Claude Code, Codex, Oh My Pi, Antigravity (`agy`), OpenCode, Gemini CLI
 - Dev shell: PowerShell 7, psmux
-- Keyboard: Kanata GUI, Rustup for Kanata CLI builds
 - Other: Python 3
 
 ## Recommended Windows parity stack
@@ -59,9 +58,8 @@ Use Windows-native tools first:
 - Shell: PowerShell 7
 - Terminal: Warp first, Windows Terminal fallback, WezTerm optional
 - Multiplexer: psmux as the tmux equivalent
-- Keyboard remapping: Kanata for cross-platform Hyper/chord behavior
 
-Core packages are installed from `windows/packages.json`, including Git, PowerShell 7, Windows Terminal, Warp, psmux, Kanata GUI, Neovim, Starship, zoxide, fzf, ripgrep, bat, eza, fnm, gsudo, and Cursor.
+Core packages are installed from `windows/packages.json` and are limited to the base shell tools: Git, PowerShell 7, Starship, zoxide, fzf, ripgrep, bat, eza, fnm, and gsudo. Terminals, editors, psmux, and AI CLIs install only if you pick them in the interactive setup.
 
 The PowerShell profile includes Unix-style helper commands:
 
@@ -69,11 +67,6 @@ The PowerShell profile includes Unix-style helper commands:
 bb status      # show installed tool status
 bb update      # pull dotfiles and reapply Windows setup
 bb setup       # rerun interactive setup
-bb kanata      # run Windows Kanata config
-bb kanata-debug
-bb kanata-install    # install login autostart task
-bb kanata-status     # inspect login autostart task
-bb kanata-uninstall  # remove login autostart task
 ls, ll, la, lt, cat, grep, sudo, mkcd, extract
 ```
 
@@ -85,28 +78,6 @@ Install psmux manually if needed:
 ```powershell
 winget install --id marlocarlo.psmux -e
 ```
-
-Install Kanata GUI manually if needed:
-
-```powershell
-winget install --id jtroo.kanata_gui -e
-```
-
-Run the Windows Kanata config:
-
-```powershell
-kanata --cfg "$HOME\.config\kanata\kanata.kbd"
-```
-
-Make Kanata run automatically at login:
-
-```powershell
-bb kanata-install
-```
-
-Run that from an Administrator PowerShell. It creates a Task Scheduler login task named `BuiltBy Kanata`.
-
-The starter config maps the Microsoft Sculpt `Menu` key to Hyper and maps `j+k` to `Ctrl+b` for tmux/psmux leader muscle memory. The `j+k` chord is global until we add OS-specific app-aware switching.
 
 ## Updating
 
@@ -120,7 +91,7 @@ bb update
 
 The `bb` helper command is available in zsh on macOS/Linux. On Windows, use the PowerShell commands above.
 
-AutoHotkey is intentionally not part of the default path. Keep it as a fallback for Windows-only automation gaps that Kanata cannot cover cleanly.
+AutoHotkey is intentionally not part of the default path. Keep it as a fallback for Windows-only automation gaps.
 
 ## Troubleshooting
 

@@ -13,7 +13,6 @@ REPO_PACKAGES=(
   bitwarden
   google-chrome
   visual-studio-code-bin
-  cursor-bin
   discord
   obs-studio
   moonlight-qt

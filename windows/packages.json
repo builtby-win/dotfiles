@@ -9,14 +9,6 @@
     "Schniz.fnm",
     "gerardog.gsudo",
     "Git.Git",
-    "Neovim.Neovim",
-    "Microsoft.PowerShell",
-    "Microsoft.WindowsTerminal",
-    "Warp.Warp",
-    "marlocarlo.psmux",
-    "jtroo.kanata_gui",
-    "Rustlang.Rustup",
-    "Anysphere.Cursor",
-    "MoonlightGameStreamingProject.Moonlight"
+    "Microsoft.PowerShell"
   ]
 }

@@ -11,23 +11,6 @@ describe('Windows Configuration Linking (install.ps1)', () => {
     expect(content).toContain('.config');
   });
 
-  it('should contain logic to link Kanata configuration', () => {
-    const content = fs.readFileSync(scriptPath, 'utf-8');
-    expect(content).toContain('kanata.kbd');
-    expect(content).toContain('windows/kanata.kbd');
-  });
-
-  it('should contain logic to install Kanata CLI', () => {
-    const content = fs.readFileSync(scriptPath, 'utf-8');
-    expect(content).toContain('windows-binaries-$arch.zip');
-    expect(content).toContain('kanata_windows_tty_winIOv2_$arch.exe');
-    expect(content).toContain('windows/bin');
-    expect(content).toContain('cargo install kanata');
-    expect(content).toContain('.cargo/bin');
-    expect(content).toContain('Install-KanataCli');
-    expect(content).toContain('Cleaning Cargo cache and retrying once');
-  });
-
   it('should initialize fnm and pnpm during install', () => {
     const content = fs.readFileSync(scriptPath, 'utf-8');
     expect(content).toContain('Initialize-NodeSession');
@@ -47,9 +30,16 @@ describe('Windows Configuration Linking (install.ps1)', () => {
     expect(content).toContain('bootstrap.basic.conf');
   });
 
-  it('should contain logic to copy AI tool templates', () => {
+  it('should not copy AI tool templates during core setup', () => {
     const content = fs.readFileSync(scriptPath, 'utf-8');
-    expect(content).toContain('ai/tool-settings/claude');
-    expect(content).toContain('ai/tool-settings/cursor');
+    expect(content).not.toContain('ai/tool-settings');
+  });
+
+  it('should copy AI tool templates only for the selected CLIs', () => {
+    const sync = fs.readFileSync(path.resolve(__dirname, '../windows/sync-ai-templates.ps1'), 'utf-8');
+    const setup = fs.readFileSync(path.resolve(__dirname, '../setup-windows.ts'), 'utf-8');
+    expect(sync).toContain('ai/tool-settings/$(');
+    expect(sync).not.toContain('cursor');
+    expect(setup).toContain('sync-ai-templates.ps1');
   });
 });
