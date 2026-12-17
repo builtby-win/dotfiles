@@ -21,6 +21,7 @@ export const CHEZMOI_TARGETS: Record<string, string[]> = {
     ".local/bin/b2v-switch-or",
     ".local/bin/sesh",
     ".local/bin/tmux-smart",
+    ".local/bin/orchestrate",
   ],
   nvim: [".config/nvim"],
   hammerspoon: [".hammerspoon"],

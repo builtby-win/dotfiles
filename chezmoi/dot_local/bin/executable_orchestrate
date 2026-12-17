@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+# Resolve the orchestrate CLI shipped inside the orchestrate skill (single source of truth).
+for candidate in \
+  "${ORCHESTRATE_BIN:-}" \
+  "$HOME/.agents/skills/orchestrate/bin/orchestrate" \
+  "$HOME/.claude/skills/orchestrate/bin/orchestrate" \
+  "$HOME/.codex/skills/orchestrate/bin/orchestrate" \
+  "$HOME/.config/opencode/skills/orchestrate/bin/orchestrate" \
+  "$HOME/.pi/skills/orchestrate/bin/orchestrate"
+do
+  [ -n "$candidate" ] && [ -x "$candidate" ] && exec "$candidate" "$@"
+done
+echo "orchestrate: skill CLI not found; install the orchestrate skill" >&2
+exit 127
