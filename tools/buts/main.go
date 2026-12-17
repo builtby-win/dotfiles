@@ -65,8 +65,10 @@ func runTUI(args []string) int {
 	}
 	m := newModel(repo)
 	p := tea.NewProgram(m, tea.WithAltScreen())
-	if _, err := p.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
+	_, runErr := p.Run()
+	removePresenceBeats()
+	if runErr != nil {
+		fmt.Fprintf(os.Stderr, "tui error: %v\n", runErr)
 		return 1
 	}
 	return 0

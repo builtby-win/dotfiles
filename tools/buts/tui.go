@@ -43,6 +43,7 @@ type model struct {
 	sessions         []SessionEntry
 	sessionsByBranch map[string][]SessionEntry
 	sessionIdx       int
+	presence         []presenceLease
 	focus            string
 	lastPRFetch      time.Time
 
@@ -100,6 +101,7 @@ type loadedMsg struct {
 	worktrees        []Worktree
 	bindings         BindingsFile
 	sessionsByBranch map[string][]SessionEntry
+	presence         []presenceLease
 }
 
 type actionDoneMsg struct {
@@ -163,6 +165,7 @@ func loadCmd(repo string, fetchPRs bool, cachedPRs map[string][]PR) tea.Cmd {
 			}
 		}
 		msg.worktrees = loadWorktrees(repo)
+		msg.presence = collectPresence(repo, msg.worktrees, nowMs())
 		for _, stack := range st.Stacks {
 			for _, b := range stack.Branches {
 				msg.sessionsByBranch[b.Name] = combineSessions(repo, b.Name, reviewNumber(b.ReviewID), msg.bindings)
@@ -399,6 +402,7 @@ func (m model) applyLoaded(msg loadedMsg) model {
 		m.prs = msg.prs
 	}
 	m.worktrees, m.bindings = msg.worktrees, msg.bindings
+	m.presence = msg.presence
 	m.sessionsByBranch = msg.sessionsByBranch
 	if m.sessionsByBranch == nil {
 		m.sessionsByBranch = map[string][]SessionEntry{}
@@ -2256,6 +2260,23 @@ func (m model) viewHeader(w int) string {
 		word = "branch"
 	}
 	left += stDim.Render(fmt.Sprintf("  │  %d %s", len(m.branches), word))
+	if n := len(m.presence); n > 0 {
+		active := 0
+		for _, l := range m.presence {
+			if l.active(nowMs()) {
+				active++
+			}
+		}
+		label := fmt.Sprintf("%d live agent", n)
+		if n != 1 {
+			label = fmt.Sprintf("%d live agents", n)
+		}
+		if active > 0 {
+			left += stDim.Render("  │  ") + stGreen.Render(symOpen+" "+label)
+		} else {
+			left += stDim.Render("  │  ") + stDim.Render(symNone+" "+label)
+		}
+	}
 	right := ""
 	switch {
 	case m.busy:
@@ -2429,6 +2450,27 @@ func (m model) branchPRBadge(b ButBranch) badge {
 	return badge{symNone, "no PR", stDim}
 }
 
+// branchForWorktree names the branch whose linked worktree is `project`, or "" for the main checkout.
+func (m model) branchForWorktree(project string) string {
+	for _, wt := range m.worktrees {
+		if wt.Path == "" || !samePresencePath(wt.Path, project) {
+			continue
+		}
+		return strings.TrimPrefix(wt.RefName, "refs/heads/")
+	}
+	return ""
+}
+
+func (m model) presenceForBranch(branch string) []presenceLease {
+	var out []presenceLease
+	for _, l := range m.presence {
+		if m.branchForWorktree(l.Project) == branch {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 func (m model) agentBadge(branch string) (string, lipgloss.Style, bool) {
 	sessions := m.sessionsByBranch[branch]
 	if len(sessions) == 0 {
@@ -2477,6 +2519,30 @@ func (m model) agentBadge(branch string) (string, lipgloss.Style, bool) {
 			n = len(sessions)
 		}
 		label = fmt.Sprintf("%d %s", n, word)
+	}
+	presence := m.presenceForBranch(branch)
+	now := nowMs()
+	liveActive := 0
+	for _, l := range presence {
+		if l.active(now) {
+			liveActive++
+		}
+		if l.Agent != "" && l.Agent != "unknown" && !seen[l.Agent] {
+			seen[l.Agent] = true
+			names = append(names, l.Agent)
+		}
+	}
+	if len(presence) > 0 {
+		if len(names) > 0 {
+			label = strings.Join(names[:min(2, len(names))], ",")
+			if len(names) > 2 {
+				label += fmt.Sprintf("+%d", len(names)-2)
+			}
+			if total := len(sessions) + len(presence); total > len(names) {
+				label += fmt.Sprintf(" ×%d", total)
+			}
+		}
+		active += liveActive
 	}
 	style := stDim
 	if active > 0 {
@@ -2747,6 +2813,38 @@ func (m model) viewRight(width, height int) string {
 	}
 	lines = append(lines, "")
 
+	// live agent presence (leases written by agents through `but`)
+	lines = append(lines, stTitle.Render(fmt.Sprintf("Live agents (%d)", len(m.presence))))
+	if len(m.presence) == 0 {
+		lines = append(lines, stDim.Render("  "+symNone+" none — agents show up when they run `but` in this repo"))
+	}
+	now := nowMs()
+	for _, l := range m.presence {
+		active := l.active(now)
+		sym, style := symNone, stDim
+		if active {
+			sym, style = symOpen, stGreen
+		}
+		target := "workspace"
+		if wt := m.branchForWorktree(l.Project); wt != "" {
+			target = wt
+		}
+		state := "idle"
+		if active {
+			state = "active"
+		}
+		head := fmt.Sprintf("%s · %s · %s %s", l.Agent, target, state, formatAgo(now-l.SeenAt))
+		lines = append(lines, style.Render(sym+" ")+"  "+truncateANSI(head, max(1, innerW-4)))
+		where := l.Tty
+		if where == "" {
+			where = l.Session
+		}
+		if where != "" {
+			lines = append(lines, stDim.Render(truncateANSI("      "+where, innerW)))
+		}
+	}
+	lines = append(lines, "")
+
 	// agent sessions
 	focusHint := ""
 	if len(m.sessions) > 0 {
@@ -2838,10 +2936,12 @@ func helpLines() []string {
 		"  u               unapply selected branch stack",
 		"  o               open PR URL in browser",
 		"",
-		"Sessions",
+		"Sessions and live agents",
 		"  s               show selected/current session detail (but agentlog show)",
 		"  a               archive session bindings for selected branch",
 		"  b               manually bind a session id to selected branch",
+		"  Live agents show `but` presence leases for this repo and its worktrees; buts",
+		"  acknowledges them and keeps its own app beat, so `but agent status` sees it.",
 		"",
 		"Workspace graph",
 		"  ╭┄ @ [uncommitted]   uncommitted files (A/M/D/R letter + path)",
