@@ -1,0 +1,233 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Seb-GRAF/StableBar/v0.23.0/stablebar.schema.json",
+  "theme": {
+    "id": "clear"
+  },
+  "bar": {
+    "offset": 0,
+    "belowMenuBar": false,
+    "keepWindowsClear": true,
+    "appearance": "dark"
+  },
+  "widgets": [
+    {
+      "id": "workspaces",
+      "position": "left",
+      "type": "workspaces",
+      "workspace": {
+        "badges": null,
+        "magnification": null
+      }
+    },
+    {
+      "id": "sound",
+      "type": "audio",
+      "position": "right",
+      "details": true
+    },
+    {
+      "id": "apple",
+      "position": "left",
+      "type": "appleMenu"
+    },
+    {
+      "expandOnHover": true,
+      "id": "app-menu",
+      "position": "left",
+      "type": "appMenu"
+    },
+    {
+      "details": true,
+      "id": "disk",
+      "layout": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "alignment": "leading",
+                    "role": "key",
+                    "style": {
+                      "fontWeight": "medium",
+                      "minWidth": 36
+                    },
+                    "text": "DISK",
+                    "type": "text"
+                  },
+                  {
+                    "alignment": "trailing",
+                    "field": "text",
+                    "style": {
+                      "minWidth": 37
+                    },
+                    "type": "field"
+                  }
+                ],
+                "style": {
+                  "spacing": 0
+                },
+                "type": "row"
+              },
+              {
+                "children": [
+                  {
+                    "height": 4,
+                    "role": "meter",
+                    "source": "disk",
+                    "type": "progress"
+                  }
+                ],
+                "style": {
+                  "paddingTop": 2
+                },
+                "type": "column"
+              }
+            ],
+            "style": {
+              "minWidth": 73,
+              "spacing": 1
+            },
+            "type": "column"
+          }
+        ],
+        "type": "row"
+      },
+      "position": "right",
+      "type": "disk"
+    },
+    {
+      "details": true,
+      "id": "battery",
+      "position": "right",
+      "type": "battery"
+    },
+    {
+      "details": true,
+      "format": "EEE MMM d  h:mm a",
+      "id": "clock",
+      "layout": {
+        "children": [
+          {
+            "field": "date",
+            "role": "secondary",
+            "type": "field"
+          },
+          {
+            "field": "time",
+            "role": "time",
+            "type": "field"
+          }
+        ],
+        "type": "row"
+      },
+      "position": "right",
+      "type": "clock"
+    },
+    {
+      "id": "menu-bar-items",
+      "position": "right",
+      "type": "menuBarItems",
+      "hidden": [
+        {
+          "app": "com.google.antigravity"
+        },
+        {
+          "app": "com.meta.endo"
+        },
+        {
+          "app": "com.openai.codex"
+        }
+      ]
+    },
+    {
+      "id": "quick-toggles",
+      "position": "right",
+      "type": "quickToggles"
+    }
+  ],
+  "workspaceSource": "rift",
+  "packages": [
+    {
+      "enabled": true,
+      "id": "ai-usage",
+      "settings": {
+        "antigravity": "Session and week",
+        "antigravityModels": "Gemini",
+        "claude": "Session and week",
+        "claudeAccounts": "",
+        "codex": "Session and week",
+        "layout": "One line",
+        "meters": "Show",
+        "percentages": "Show",
+        "percentagesShow": "What's left",
+        "resetTimes": "Hide",
+        "updates": "Every 5 minutes"
+      },
+      "version": "1.6.1"
+    }
+  ],
+  "widgetOrder": [
+    "apple",
+    "workspaces",
+    "app-menu",
+    "ai-usage",
+    "disk",
+    "sound",
+    "battery",
+    "clock",
+    "menu-bar-items",
+    "quick-toggles"
+  ],
+  "widgetOverrides": {
+    "ai-usage": {
+      "position": "right"
+    }
+  },
+  "screens": {
+    "laptop": {
+      "layout": {
+        "center": [
+          "workspaces"
+        ],
+        "left": [
+          "apple",
+          "app-menu"
+        ],
+        "notchLeft": [],
+        "notchRight": [],
+        "right": [
+          "ai-usage",
+          "disk",
+          "sound",
+          "battery",
+          "clock",
+          "menu-bar-items",
+          "quick-toggles"
+        ]
+      }
+    },
+    "monitor": {
+      "layout": {
+        "center": [
+          "workspaces"
+        ],
+        "left": [
+          "apple",
+          "app-menu"
+        ],
+        "notchLeft": [],
+        "notchRight": [],
+        "right": [
+          "ai-usage",
+          "disk",
+          "sound",
+          "battery",
+          "clock",
+          "menu-bar-items",
+          "quick-toggles"
+        ]
+      }
+    }
+  }
+}

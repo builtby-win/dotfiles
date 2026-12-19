@@ -17,6 +17,7 @@ describe('Hammerspoon module wiring', () => {
       'chezmoi/dot_hammerspoon/modules/app_toggle.lua',
       'chezmoi/dot_hammerspoon/modules/workspaces.lua',
       'chezmoi/dot_hammerspoon/modules/ui.lua',
+      'chezmoi/dot_hammerspoon/modules/window_leader.lua',
     ];
 
     for (const file of expectedFiles) {
@@ -24,14 +25,14 @@ describe('Hammerspoon module wiring', () => {
     }
   });
 
-  it('drops the launcher, Hyper+Space and 4-pane bindings', () => {
+  it('starts the Rift window leader instead of app-hiding workspaces', () => {
     const initLua = readRepoFile('chezmoi/dot_hammerspoon/builtby-init.lua');
     expect(initLua).toContain("hyper = { 'ctrl', 'alt', 'cmd', 'shift' }");
     expect(initLua).not.toContain("'space'");
     expect(initLua).not.toContain('app_launcher');
     expect(initLua).not.toContain('fourPane');
-    expect(initLua).toContain('workspaces.start()');
-    expect(initLua).not.toContain('leader');
+    expect(initLua).not.toContain('workspaces.start()');
+    expect(initLua).toContain('windowLeader.start()');
   });
 
   it('adds hammerspoon to setup.ts app and config catalogs', () => {

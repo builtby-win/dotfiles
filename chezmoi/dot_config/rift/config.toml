@@ -1,0 +1,80 @@
+[settings]
+animate = false
+animation_duration = 0.0
+animation_fps = 0.0
+animation_easing = "spring"
+default_disable = false
+focus_follows_mouse = false
+mouse_follows_focus = false
+mouse_hides_on_focus = false
+auto_switch_workspace_on_activation = true
+hot_reload = true
+
+[settings.layout]
+mode = "scrolling"
+window_insertion_point = "next_to_selection"
+exit_fullscreen_on_move_focus = false
+
+[settings.layout.scrolling]
+column_width_ratio = 0.85
+preserve_window_sizes = false
+expand_single_column = false
+min_column_width_ratio = 0.3
+max_column_width_ratio = 0.95
+alignment = "center"
+focus_navigation_style = "anchored"
+
+[settings.layout.scrolling.gestures]
+enabled = false
+
+[settings.layout.gaps.outer]
+top = 47.0
+bottom = 10.0
+left = 10.0
+right = 10.0
+
+[settings.layout.gaps.inner]
+horizontal = 10.0
+vertical = 10.0
+
+[virtual_workspaces]
+mode = "per_display"
+enabled = true
+default_workspace_count = 9
+workspace_names = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+auto_assign_windows = true
+preserve_focus_per_workspace = true
+workspace_auto_back_and_forth = false
+prevent_wrapping = true
+
+app_rules = []
+
+[modifier_combinations]
+comb1 = "Alt + Shift"
+
+[keys]
+"Alt + Z" = "toggle_space_activated"
+"Alt + H" = { move_focus = "left" }
+"Alt + J" = { move_focus = "down" }
+"Alt + K" = { move_focus = "up" }
+"Alt + L" = { move_focus = "right" }
+"comb1 + H" = { move_node = "left" }
+"comb1 + J" = { move_node = "down" }
+"comb1 + K" = { move_node = "up" }
+"comb1 + L" = { move_node = "right" }
+"Alt + 1" = { switch_to_workspace = 0 }
+"Alt + 2" = { switch_to_workspace = 1 }
+"Alt + 3" = { switch_to_workspace = 2 }
+"Alt + 4" = { switch_to_workspace = 3 }
+"Alt + 5" = { switch_to_workspace = 4 }
+"comb1 + 1" = { move_window_to_workspace = 0 }
+"comb1 + 2" = { move_window_to_workspace = 1 }
+"comb1 + 3" = { move_window_to_workspace = 2 }
+"comb1 + 4" = { move_window_to_workspace = 3 }
+"comb1 + 5" = { move_window_to_workspace = 4 }
+"Alt + Tab" = "switch_to_last_workspace"
+"Alt + Shift + Space" = "toggle_window_floating"
+"Alt + Shift + F" = "toggle_fullscreen_within_gaps"
+"Alt + Shift + Equal" = "resize_window_grow"
+"Alt + Shift + Minus" = "resize_window_shrink"
+"Alt + Enter" = { "exec" = ["/usr/bin/open", "-a", "Rex"] }

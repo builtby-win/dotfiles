@@ -1,0 +1,183 @@
+-- jk window leader (Hyper+F13 / Hyper+F14) for Rift.
+--
+-- Karabiner sends Hyper+F13 on jk outside terminals and Hyper+F14 on jk jk
+-- inside terminals. One key after the chord runs an action and closes the
+-- leader; any unhandled key closes it without reaching the app. shift+r enters
+-- a sticky resize mode until escape/return/q.
+local M = {}
+
+local RIFT = '/opt/homebrew/bin/rift-cli'
+local REX = '/Users/winstonzhao/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
+local VICINAE = '/Applications/Vicinae.app/Contents/MacOS/vicinae-cli'
+local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
+
+local DIRECTIONS = {
+  h = 'left', j = 'down', k = 'up', l = 'right',
+  left = 'left', down = 'down', up = 'up', right = 'right',
+}
+
+local tap
+local resizing = false
+
+local function quote(value)
+  return "'" .. value:gsub("'", "'\\''") .. "'"
+end
+
+local function run(path, args)
+  local parts = { quote(path) }
+  for _, arg in ipairs(args) do
+    parts[#parts + 1] = quote(arg)
+  end
+  hs.execute(table.concat(parts, ' '), false)
+end
+
+local function rift(...)
+  run(RIFT, { 'execute', ... })
+end
+
+local function stop()
+  if tap then
+    tap:stop()
+    tap = nil
+  end
+  resizing = false
+end
+
+local function enterResize()
+  resizing = true
+end
+
+local function toggleLayout()
+  local out = hs.execute(quote(RIFT) .. ' query workspace-layout', false) or ''
+  local mode = 'scrolling'
+  local ok, list = pcall(hs.json.decode, out)
+  if ok and type(list) == 'table' then
+    for _, ws in ipairs(list) do
+      if ws.is_active and ws.layout_mode then
+        mode = ws.layout_mode
+        break
+      end
+    end
+  end
+  rift('workspace', 'set-layout', mode == 'scrolling' and 'traditional' or 'scrolling')
+end
+
+local function isRexFrontmost()
+  local app = hs.application.frontmostApplication()
+  return app ~= nil and app:bundleID() == 'com.superlogical.rex'
+end
+
+local function newTerminal()
+  run(REX, { 'window', 'new' })
+end
+
+local function newTerminalBelow()
+  if isRexFrontmost() then
+    run(REX, { 'split', '--split=below' })
+  else
+    newTerminal()
+  end
+end
+
+local function handle(key, shift)
+  if resizing then
+    if key == 'escape' or key == 'return' or key == 'q' then
+      stop()
+      return true
+    end
+    if key == 'h' or key == 'left' then
+      rift('window', 'resize-shrink', '--orientation', 'horizontal')
+    elseif key == 'l' or key == 'right' then
+      rift('window', 'resize-grow', '--orientation', 'horizontal')
+    elseif key == 'k' or key == 'up' then
+      rift('window', 'resize-grow', '--orientation', 'vertical')
+    elseif key == 'j' or key == 'down' then
+      rift('window', 'resize-shrink', '--orientation', 'vertical')
+    end
+    return true
+  end
+
+  if key == 'escape' then
+    stop()
+    return true
+  end
+
+  local direction = DIRECTIONS[key]
+  if direction then
+    if shift then
+      rift('layout', 'move-node', direction)
+    else
+      rift('window', 'focus', direction)
+    end
+    stop()
+    return true
+  end
+
+  if key == 'd' then
+    if shift then newTerminalBelow() else newTerminal() end
+  elseif key == 't' or key == 'return' then
+    newTerminal()
+  elseif key == 'x' or key == 'w' then
+    rift('window', 'close')
+  elseif key == 'z' then
+    rift('window', 'toggle-fullscreen-within-gaps')
+  elseif key == 'f' then
+    rift('window', 'toggle-float')
+  elseif key == 's' then
+    toggleLayout()
+  elseif key == 'c' then
+    rift('layout', 'switch-preset-column-width')
+  elseif key == 'space' then
+    run(VICINAE, { 'toggle' })
+  elseif key == 'q' or key == '[' then
+    rift('workspace', 'prev')
+  elseif key == 'e' or key == ']' then
+    rift('workspace', 'next')
+  elseif key == 'tab' then
+    rift('workspace', 'last')
+  elseif shift and key == 'r' then
+    enterResize()
+    return true
+  else
+    local workspace = tonumber(key)
+    if workspace and workspace >= 1 and workspace <= 9 then
+      local index = tostring(workspace - 1)
+      if shift then
+        rift('workspace', 'move-window', index)
+      else
+        rift('workspace', 'switch', index)
+      end
+    end
+  end
+
+  stop()
+  return true
+end
+
+local function enter()
+  if tap then
+    stop()
+    return
+  end
+  tap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(event)
+    local flags = event:getFlags()
+    if flags.cmd or flags.alt or flags.ctrl then
+      stop()
+      return false
+    end
+    local key = hs.keycodes.map[event:getKeyCode()]
+    if not key then
+      stop()
+      return true
+    end
+    return handle(key, flags.shift)
+  end)
+  tap:start()
+end
+
+function M.start()
+  hs.hotkey.bind(HYPER, 'f13', enter)
+  hs.hotkey.bind(HYPER, 'f14', enter)
+end
+
+return M

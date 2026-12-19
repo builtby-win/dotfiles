@@ -3,6 +3,7 @@
 
 # Taps
 tap "joshmedeski/sesh"
+tap "acsandmann/tap"
 
 # CLI Tools
 brew "chezmoi"        # Dotfiles manager for the restore backbone
@@ -50,6 +51,7 @@ cask "orion"
 # Input & Window Management
 cask "hammerspoon"         # Automation and hotkeys
 cask "karabiner-elements"  # Keyboard customization
+brew "rift"                # Tiling window manager (scrolling + workspaces)
 
 # Dev Tools
 cask "docker"
