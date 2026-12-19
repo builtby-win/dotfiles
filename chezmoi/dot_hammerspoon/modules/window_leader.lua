@@ -10,6 +10,7 @@ local RIFT = '/opt/homebrew/bin/rift-cli'
 local REX = '/Users/winstonzhao/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
 local VICINAE = '/Applications/Vicinae.app/Contents/MacOS/vicinae-cli'
 local STABLEBAR = '/Applications/StableBar.app/Contents/MacOS/StableBar'
+local STABLEBAR_APP = 'org.stablebar.app'
 local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
 local SUPPRESS = '/tmp/rift-focus-suppress-' .. (os.getenv('USER') or '')
 local STATE_DIR = (os.getenv('XDG_STATE_HOME') or ((os.getenv('HOME') or '') .. '/.local/state')) .. '/window-leader'
@@ -39,6 +40,7 @@ local combining = false
 local combine = nil
 local popupTimer
 local popupVisible = false
+local popupPoller
 
 local function quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
@@ -50,6 +52,10 @@ local function run(path, args)
     parts[#parts + 1] = quote(arg)
   end
   hs.execute(table.concat(parts, ' '), false)
+end
+
+local function runAsync(path, args)
+  hs.task.new(path, function() end, args):start()
 end
 
 local function notifyLeader()
@@ -84,55 +90,80 @@ local function cancelPopupTimer()
   end
 end
 
+local function centerPopupWindow(win)
+  local frame = win:frame()
+  local screen = win:screen() or hs.screen.mainScreen()
+  if not screen then
+    return false
+  end
+  local screenFrame = screen:frame()
+  local x = screenFrame.x + (screenFrame.w - frame.w) / 2
+  if math.abs(frame.x - x) > 0.5 then
+    win:setFrame(hs.geometry.rect(x, frame.y, frame.w, frame.h), 0)
+  end
+  return true
+end
+
+local function stopPopupPoller()
+  if popupPoller then
+    popupPoller:stop()
+    popupPoller = nil
+  end
+end
+
+local function centerPopup()
+  if not popupVisible then
+    return 0
+  end
+  local app = hs.application.get(STABLEBAR_APP)
+  if not app then
+    return 0
+  end
+  local found = 0
+  for _, win in ipairs(app:allWindows()) do
+    local title = win:title()
+    if title == 'leader popup' or title == 'leader popup shadow' then
+      centerPopupWindow(win)
+      found = found + 1
+    end
+  end
+  return found
+end
+
 local function closePopup()
   cancelPopupTimer()
+  stopPopupPoller()
   if popupVisible then
     popupVisible = false
     run(STABLEBAR, { '--popup', 'leader', '--close' })
   end
 end
 
-local function centerPopup()
-  if not popupVisible then
-    return true
-  end
-  for _, win in ipairs(hs.window.allWindows()) do
-    if win:title() == 'leader popup' then
-      local frame = win:frame()
-      local screen = win:screen() or hs.screen.mainScreen()
-      local screenFrame = screen:frame()
-      local centered = hs.geometry.rect(
-        screenFrame.x + (screenFrame.w - frame.w) / 2,
-        frame.y,
-        frame.w,
-        frame.h
-      )
-      win:setFrame(centered, 0)
-      return true
-    end
-  end
-  return false
-end
-
 local function schedulePopup()
   cancelPopupTimer()
+  stopPopupPoller()
   popupTimer = hs.timer.doAfter(POPUP_DELAY, function()
     popupTimer = nil
     if not tap then
       return
     end
     popupVisible = true
-    run(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
-    if not centerPopup() then
-      local tries = 0
-      local function retry()
-        if popupVisible and not centerPopup() and tries < 8 then
-          tries = tries + 1
-          hs.timer.doAfter(0.015, retry)
-        end
+    runAsync(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
+    local started = hs.timer.secondsSinceEpoch()
+    local foundAt = nil
+    popupPoller = hs.timer.doEvery(0.008, function()
+      if not popupVisible then
+        stopPopupPoller()
+        return
       end
-      retry()
-    end
+      local now = hs.timer.secondsSinceEpoch()
+      if centerPopup() > 0 and not foundAt then
+        foundAt = now
+      end
+      if now - started > 1.5 or (foundAt and now - foundAt > 0.12) then
+        stopPopupPoller()
+      end
+    end)
   end)
 end
 
@@ -183,21 +214,8 @@ local function toggleLayout()
   rift('workspace', 'set-layout', mode == 'scrolling' and 'traditional' or 'scrolling')
 end
 
-local function isRexFrontmost()
-  local app = hs.application.frontmostApplication()
-  return app ~= nil and app:bundleID() == 'com.superlogical.rex'
-end
-
 local function newTerminal()
   run(REX, { 'window', 'new' })
-end
-
-local function newTerminalBelow()
-  if isRexFrontmost() then
-    run(REX, { 'split', '--split=below' })
-  else
-    newTerminal()
-  end
 end
 
 local function queryWindows()
@@ -361,11 +379,79 @@ local function pause()
   hs.timer.usleep(30000)
 end
 
+local function focusedState()
+  local windows = queryWindows()
+  local focused = nil
+  for _, win in ipairs(windows) do
+    if win.focused then
+      focused = win
+    end
+  end
+  return windows, focused
+end
+
 local function toggleFloating(win)
   focusWindow(win)
   pause()
   rift('window', 'toggle-float')
   pause()
+end
+
+local function splitSideBySide()
+  local _, focused = focusedState()
+  if focused and focused.floating then
+    toggleFloating(focused)
+    _, focused = focusedState()
+  end
+  if not focused then
+    return
+  end
+  for _ = 1, 12 do
+    local target = nil
+    local counts = {}
+    for _, win in ipairs(queryWindows()) do
+      if not win.floating and win.column ~= nil then
+        counts[win.column] = (counts[win.column] or 0) + 1
+        if counts[win.column] > 1 then
+          target = win
+          break
+        end
+      end
+    end
+    if not target then
+      break
+    end
+    focusWindow(target)
+    pause()
+    rift('layout', 'toggle-stack')
+    pause()
+  end
+  local restore = findWindow(queryWindows(), focused)
+  if restore then
+    focusWindow(restore)
+    pause()
+  end
+end
+
+local function splitVertical()
+  local windows, focused = focusedState()
+  if focused and focused.floating then
+    toggleFloating(focused)
+    windows, focused = focusedState()
+  end
+  if not focused or focused.floating or focused.column == nil then
+    return
+  end
+  local rows = 0
+  for _, win in ipairs(windows) do
+    if not win.floating and win.column == focused.column then
+      rows = rows + 1
+    end
+  end
+  if rows > 1 then
+    return
+  end
+  rift('layout', 'toggle-stack')
 end
 
 local function refreshCombine()
@@ -621,7 +707,7 @@ local function handle(key, shift)
     startCombine()
     return true
   elseif key == 'd' then
-    if shift then newTerminalBelow() else newTerminal() end
+    if shift then splitVertical() else splitSideBySide() end
   elseif key == 't' or key == 'return' then
     newTerminal()
   elseif key == 'x' or key == 'w' then
@@ -692,6 +778,7 @@ end
 
 function M.start()
   hs.execute('mkdir -p ' .. quote(STATE_DIR), false)
+  hs.application.get(STABLEBAR_APP)
   writeState(false)
   notifyLeader()
   hs.hotkey.bind(HYPER, 'f13', enter)

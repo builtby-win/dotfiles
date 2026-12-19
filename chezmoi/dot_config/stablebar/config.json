@@ -637,7 +637,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "t \u00b7 d \u00b7 \u21a9",
+                          "text": "t \u00b7 \u21a9",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -657,7 +657,37 @@
                       "children": [
                         {
                           "type": "text",
-                          "text": "Terminal below",
+                          "text": "Split side by side",
+                          "alignment": "leading",
+                          "style": {
+                            "width": 212,
+                            "fontSize": 13,
+                            "fontWeight": "medium"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "d",
+                          "alignment": "trailing",
+                          "style": {
+                            "width": 80,
+                            "fontSize": 12,
+                            "fontWeight": "medium",
+                            "foreground": "#a7b1c4"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "row",
+                      "style": {
+                        "width": 302,
+                        "spacing": 10
+                      },
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Split vertically",
                           "alignment": "leading",
                           "style": {
                             "width": 212,
