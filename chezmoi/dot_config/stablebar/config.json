@@ -24,7 +24,7 @@
           "height": 34,
           "paddingHorizontal": 14,
           "paddingVertical": 4,
-          "spacing": 7,
+          "spacing": 6,
           "fontSize": 21,
           "fontWeight": "bold",
           "foreground": "#000000e6",
@@ -47,8 +47,11 @@
         },
         "focusedWindowStyle": {
           "background": "#0000001f",
-          "cornerRadius": 9
-        }
+          "cornerRadius": 8,
+          "borderColor": "#00000033",
+          "borderWidth": 1
+        },
+        "windows": true
       }
     },
     {
@@ -62,26 +65,26 @@
       ],
       "transition": "fade",
       "style": {
-        "background": "#00000000",
-        "foreground": "#000000e6",
-        "borderColor": "#ffffff26",
+        "background": "#00000014",
+        "foreground": "#000000cc",
+        "borderColor": "#00000000",
         "borderWidth": 0,
-        "cornerRadius": 17,
-        "fontSize": 12,
+        "cornerRadius": 8,
+        "fontSize": 11,
         "fontWeight": "semibold",
-        "iconSize": 13,
-        "paddingHorizontal": 6,
-        "paddingVertical": 0,
-        "spacing": 6,
+        "iconSize": 12,
+        "paddingHorizontal": 8,
+        "paddingVertical": 2,
+        "spacing": 4,
         "shadowColor": "#00000000",
         "shadowRadius": 0,
         "shadowOffsetY": 0,
         "states": {
           "hover": {
-            "background": "#00000012"
+            "background": "#0000001f"
           },
           "open": {
-            "background": "#00000012",
+            "background": "#00000024",
             "borderColor": "#00000000",
             "foreground": "#000000e6"
           }

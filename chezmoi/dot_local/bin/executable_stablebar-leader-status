@@ -14,10 +14,10 @@ if [ "$active" = 1 ]; then
   # and its help panel opens beneath.
   case "$state" in
     *'"mode":"resize"'*)
-      printf '%s\n' '{"text":"resize  h j k l adjust · esc exit","icon":"arrow.up.left.and.arrow.down.right","tooltip":"Leader resize mode — esc to exit","fields":{"mode":"resize","title":"resize"}}'
+      printf '%s\n' '{"text":"resize","icon":"arrow.up.left.and.arrow.down.right","tooltip":"Leader resize mode — esc to exit","fields":{"mode":"resize","title":"resize"}}'
       ;;
     *)
-      printf '%s\n' '{"text":"leader  h j k l focus · H J K L move · 1–9 ws","icon":"command","tooltip":"Leader mode — press esc to exit","fields":{"mode":"leader","title":"leader"}}'
+      printf '%s\n' '{"text":"leader","icon":"command","tooltip":"Leader mode — press esc to exit","fields":{"mode":"leader","title":"leader"}}'
       ;;
   esac
 else
