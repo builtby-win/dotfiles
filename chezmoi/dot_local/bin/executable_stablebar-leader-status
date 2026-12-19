@@ -1,0 +1,26 @@
+#!/bin/sh
+# StableBar script widget for the Hammerspoon jk window leader.
+# Reads the state written by ~/.hammerspoon/modules/window_leader.lua.
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/window-leader/state.json"
+state=$(cat "$STATE" 2>/dev/null)
+
+case "$state" in
+  *'"active":true'*) active=1 ;;
+  *) active=0 ;;
+esac
+
+if [ "$active" = 1 ]; then
+  # Swap the middle-bar status in place: collapse the workspaces pill while the
+  # leader pill takes its centered slot, so nothing slides sideways.
+  widget_styles='"widgetStyles":{"workspaces":{"width":0,"opacity":0,"paddingHorizontal":0,"paddingVertical":0,"spacing":0,"borderWidth":0}}'
+  case "$state" in
+    *'"mode":"resize"'*)
+      printf '%s\n' "{\"text\":\"resize  h j k l adjust · esc exit\",\"icon\":\"arrow.up.left.and.arrow.down.right\",\"tooltip\":\"Leader resize mode — esc to exit\",\"fields\":{\"mode\":\"resize\",\"title\":\"resize\"},$widget_styles}"
+      ;;
+    *)
+      printf '%s\n' "{\"text\":\"leader  h j k l focus · H J K L move · 1–9 ws\",\"icon\":\"command\",\"tooltip\":\"Leader mode — press esc to exit\",\"fields\":{\"mode\":\"leader\",\"title\":\"leader\"},$widget_styles}"
+      ;;
+  esac
+else
+  printf '%s\n' '{"text":"","hidden":true,"fields":{"mode":"idle","title":"leader"}}'
+fi

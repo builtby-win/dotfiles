@@ -9,8 +9,13 @@ local M = {}
 local RIFT = '/opt/homebrew/bin/rift-cli'
 local REX = '/Users/winstonzhao/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
 local VICINAE = '/Applications/Vicinae.app/Contents/MacOS/vicinae-cli'
+local STABLEBAR = '/Applications/StableBar.app/Contents/MacOS/StableBar'
 local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
 local SUPPRESS = '/tmp/rift-focus-suppress-' .. (os.getenv('USER') or '')
+local STATE_DIR = (os.getenv('XDG_STATE_HOME') or ((os.getenv('HOME') or '') .. '/.local/state')) .. '/window-leader'
+local STATE = STATE_DIR .. '/state.json'
+local POPUP_DELAY = 0.5
+local POPUP_DURATION = 60
 
 local DIRECTIONS = {
   h = 'left', j = 'down', k = 'up', l = 'right',
@@ -19,6 +24,8 @@ local DIRECTIONS = {
 
 local tap
 local resizing = false
+local popupTimer
+local popupVisible = false
 
 local function quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
@@ -30,6 +37,52 @@ local function run(path, args)
     parts[#parts + 1] = quote(arg)
   end
   hs.execute(table.concat(parts, ' '), false)
+end
+
+local function notifyLeader()
+  run(STABLEBAR, { '--trigger', 'leader' })
+end
+
+local function writeState(active, mode)
+  local tmp = STATE .. '.tmp'
+  local file = io.open(tmp, 'w')
+  if not file then
+    return
+  end
+  if active then
+    file:write(string.format('{"active":true,"mode":"%s","since":%.3f}', mode or 'leader', hs.timer.secondsSinceEpoch()))
+  else
+    file:write('{"active":false}')
+  end
+  file:close()
+  os.rename(tmp, STATE)
+end
+
+local function cancelPopupTimer()
+  if popupTimer then
+    popupTimer:stop()
+    popupTimer = nil
+  end
+end
+
+local function closePopup()
+  cancelPopupTimer()
+  if popupVisible then
+    popupVisible = false
+    run(STABLEBAR, { '--popup', 'leader', '--close' })
+  end
+end
+
+local function schedulePopup()
+  cancelPopupTimer()
+  popupTimer = hs.timer.doAfter(POPUP_DELAY, function()
+    popupTimer = nil
+    if not tap then
+      return
+    end
+    popupVisible = true
+    run(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
+  end)
 end
 
 local function rift(...)
@@ -51,10 +104,15 @@ local function stop()
     tap = nil
   end
   resizing = false
+  closePopup()
+  writeState(false)
+  notifyLeader()
 end
 
 local function enterResize()
   resizing = true
+  writeState(true, 'resize')
+  notifyLeader()
 end
 
 local function toggleLayout()
@@ -170,6 +228,10 @@ local function enter()
     stop()
     return
   end
+  resizing = false
+  writeState(true, 'leader')
+  notifyLeader()
+  schedulePopup()
   tap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(event)
     local flags = event:getFlags()
     if flags.cmd or flags.alt or flags.ctrl then
@@ -187,6 +249,9 @@ local function enter()
 end
 
 function M.start()
+  hs.execute('mkdir -p ' .. quote(STATE_DIR), false)
+  writeState(false)
+  notifyLeader()
   hs.hotkey.bind(HYPER, 'f13', enter)
   hs.hotkey.bind(HYPER, 'f14', enter)
 end
