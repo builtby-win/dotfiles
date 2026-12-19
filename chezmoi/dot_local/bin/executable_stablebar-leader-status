@@ -10,16 +10,14 @@ case "$state" in
 esac
 
 if [ "$active" = 1 ]; then
-  # Keep the workspaces strip visible; the leader pill joins it in the center row
-  # and its help panel opens beneath.
   case "$state" in
     *'"mode":"resize"'*)
-      printf '%s\n' '{"text":"resize","icon":"arrow.up.left.and.arrow.down.right","tooltip":"Leader resize mode — esc to exit","fields":{"mode":"resize","title":"resize"}}'
+      printf '%s\n' '{"text":"","icon":"arrow.up.left.and.arrow.down.right","tooltip":"Leader resize mode — esc to exit","fields":{"mode":"resize","title":"resize"},"style":{"background":"#d977062e","foreground":"#b45309"}}'
       ;;
     *)
-      printf '%s\n' '{"text":"leader","icon":"command","tooltip":"Leader mode — press esc to exit","fields":{"mode":"leader","title":"leader"}}'
+      printf '%s\n' '{"text":"","icon":"command","tooltip":"Leader mode — esc to exit","fields":{"mode":"leader","title":"leader"},"style":{"background":"#2e6df62e","foreground":"#1f5bd8"}}'
       ;;
   esac
 else
-  printf '%s\n' '{"text":"","hidden":true,"fields":{"mode":"idle","title":"leader"}}'
+  printf '%s\n' '{"text":"","icon":"command","tooltip":"jk leader","fields":{"mode":"idle","title":"leader"},"style":{"background":"#00000000","foreground":"#00000066"}}'
 fi

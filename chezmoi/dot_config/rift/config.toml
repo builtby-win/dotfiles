@@ -62,6 +62,7 @@ app_rules = [
   { title_substring = "Preferences", floating = true },
   { size = { w = "<480", h = "<560" }, floating = true },
   { app_id = "com.bitwarden.desktop", floating = true, size = { w = 420, h = 760 } },
+  { app_id = "com.superlogical.rex", floating = true },
   { app_id = "com.apple.systempreferences", floating = true },
   { app_id = "org.pqrs.Karabiner-Elements.Settings", floating = true },
   { app_id = "com.nexon.maplestory.na.v1", floating = true },
@@ -85,11 +86,19 @@ comb1 = "Alt + Shift"
 "Alt + 3" = { switch_to_workspace = 2 }
 "Alt + 4" = { switch_to_workspace = 3 }
 "Alt + 5" = { switch_to_workspace = 4 }
+"Alt + 6" = { switch_to_workspace = 5 }
+"Alt + 7" = { switch_to_workspace = 6 }
+"Alt + 8" = { switch_to_workspace = 7 }
+"Alt + 9" = { switch_to_workspace = 8 }
 "comb1 + 1" = { move_window_to_workspace = 0 }
 "comb1 + 2" = { move_window_to_workspace = 1 }
 "comb1 + 3" = { move_window_to_workspace = 2 }
 "comb1 + 4" = { move_window_to_workspace = 3 }
 "comb1 + 5" = { move_window_to_workspace = 4 }
+"comb1 + 6" = { move_window_to_workspace = 5 }
+"comb1 + 7" = { move_window_to_workspace = 6 }
+"comb1 + 8" = { move_window_to_workspace = 7 }
+"comb1 + 9" = { move_window_to_workspace = 8 }
 "Alt + Tab" = "switch_to_last_workspace"
 "Alt + Shift + Space" = "toggle_window_floating"
 "Alt + Space" = "toggle_window_floating"

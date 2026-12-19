@@ -22,6 +22,17 @@ local DIRECTIONS = {
   left = 'left', down = 'down', up = 'up', right = 'right',
 }
 
+-- Leader + key app jumps (all shown in the StableBar help panel).
+local APPS = {
+  a = 'com.google.antigravity',
+  b = 'net.imput.helium',
+  g = 'com.mitchellh.ghostty',
+  m = 'com.apple.mail',
+  o = 'com.stablyai.orca',
+  p = 'com.apple.Photos',
+  r = 'com.superlogical.rex',
+}
+
 local tap
 local resizing = false
 local popupTimer
@@ -73,6 +84,27 @@ local function closePopup()
   end
 end
 
+local function centerPopup()
+  if not popupVisible then
+    return
+  end
+  for _, win in ipairs(hs.window.allWindows()) do
+    if win:title() == 'leader popup' then
+      local frame = win:frame()
+      local screen = win:screen() or hs.screen.mainScreen()
+      local screenFrame = screen:frame()
+      local centered = hs.geometry.rect(
+        screenFrame.x + (screenFrame.w - frame.w) / 2,
+        frame.y,
+        frame.w,
+        frame.h
+      )
+      win:setFrame(centered, 0)
+      return
+    end
+  end
+end
+
 local function schedulePopup()
   cancelPopupTimer()
   popupTimer = hs.timer.doAfter(POPUP_DELAY, function()
@@ -82,6 +114,8 @@ local function schedulePopup()
     end
     popupVisible = true
     run(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
+    hs.timer.doAfter(0.08, centerPopup)
+    hs.timer.doAfter(0.22, centerPopup)
   end)
 end
 
@@ -198,6 +232,8 @@ local function handle(key, shift)
     rift('layout', 'switch-preset-column-width')
   elseif key == 'space' then
     run(VICINAE, { 'toggle' })
+  elseif not shift and APPS[key] then
+    hs.application.launchOrFocusByBundleID(APPS[key])
   elseif key == 'q' or key == '[' then
     rift('workspace', 'prev')
   elseif key == 'e' or key == ']' then

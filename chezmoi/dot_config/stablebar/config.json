@@ -19,13 +19,13 @@
         "badges": "dot",
         "magnification": 1.35,
         "style": {
-          "show": "apps",
+          "show": "both",
           "cornerRadius": 17,
           "height": 34,
           "paddingHorizontal": 14,
           "paddingVertical": 4,
           "spacing": 6,
-          "fontSize": 21,
+          "fontSize": 13,
           "fontWeight": "bold",
           "foreground": "#000000e6",
           "states": {
@@ -65,30 +65,16 @@
       ],
       "transition": "fade",
       "style": {
-        "background": "#00000014",
-        "foreground": "#000000cc",
+        "background": "#00000000",
+        "foreground": "#00000066",
         "borderColor": "#00000000",
         "borderWidth": 0,
         "cornerRadius": 8,
-        "fontSize": 11,
-        "fontWeight": "semibold",
-        "iconSize": 12,
-        "paddingHorizontal": 8,
-        "paddingVertical": 2,
-        "spacing": 4,
+        "paddingHorizontal": 4,
+        "paddingVertical": 4,
         "shadowColor": "#00000000",
         "shadowRadius": 0,
-        "shadowOffsetY": 0,
-        "states": {
-          "hover": {
-            "background": "#0000001f"
-          },
-          "open": {
-            "background": "#00000024",
-            "borderColor": "#00000000",
-            "foreground": "#000000e6"
-          }
-        }
+        "shadowOffsetY": 0
       },
       "popup": {
         "style": {
@@ -415,7 +401,7 @@
                       "children": [
                         {
                           "type": "text",
-                          "text": "Command launcher",
+                          "text": "Vicinae / all apps",
                           "alignment": "leading",
                           "style": {
                             "width": 212,
@@ -877,9 +863,68 @@
                   ]
                 }
               ]
+            },
+            {
+              "type": "divider",
+              "height": 1,
+              "style": {
+                "background": "#ffffff1a"
+              }
+            },
+            {
+              "type": "row",
+              "showWhen": {
+                "field": "mode",
+                "equals": "leader"
+              },
+              "style": {
+                "width": 632,
+                "spacing": 10
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "Jump to app",
+                  "alignment": "leading",
+                  "style": {
+                    "width": 150,
+                    "fontSize": 13,
+                    "fontWeight": "medium"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "a Antigravity \u00b7 b Helium \u00b7 g Ghostty \u00b7 m Mail \u00b7 o Orca \u00b7 p Photos \u00b7 r Rex",
+                  "alignment": "trailing",
+                  "style": {
+                    "width": 472,
+                    "fontSize": 12,
+                    "fontWeight": "medium",
+                    "foreground": "#a7b1c4"
+                  }
+                }
+              ]
             }
           ]
         }
+      },
+      "layout": {
+        "type": "row",
+        "style": {
+          "width": 14,
+          "height": 14
+        },
+        "children": [
+          {
+            "type": "symbol",
+            "source": "icon",
+            "style": {
+              "iconSize": 12,
+              "width": 14,
+              "height": 14
+            }
+          }
+        ]
       }
     },
     {
