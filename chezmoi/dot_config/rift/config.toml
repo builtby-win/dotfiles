@@ -10,13 +10,19 @@ mouse_hides_on_focus = false
 auto_switch_workspace_on_activation = true
 hot_reload = true
 
+run_on_start = [
+  "/opt/homebrew/bin/rift-cli subscribe cli --event focused_window_changed --command /Users/winstonzhao/.local/bin/rift-focus-hook",
+]
+
 [settings.layout]
 mode = "scrolling"
 window_insertion_point = "next_to_selection"
 exit_fullscreen_on_move_focus = false
 
 [settings.layout.scrolling]
+animate = false
 column_width_ratio = 0.85
+preset_column_widths = [0.6, 0.75, 0.85, 1.0]
 preserve_window_sizes = false
 expand_single_column = false
 min_column_width_ratio = 0.3
@@ -29,9 +35,9 @@ enabled = false
 
 [settings.layout.gaps.outer]
 top = 47.0
-bottom = 10.0
-left = 10.0
-right = 10.0
+bottom = 40.0
+left = 20.0
+right = 20.0
 
 [settings.layout.gaps.inner]
 horizontal = 10.0

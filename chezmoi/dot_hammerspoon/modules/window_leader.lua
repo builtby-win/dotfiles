@@ -10,6 +10,7 @@ local RIFT = '/opt/homebrew/bin/rift-cli'
 local REX = '/Users/winstonzhao/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
 local VICINAE = '/Applications/Vicinae.app/Contents/MacOS/vicinae-cli'
 local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
+local SUPPRESS = '/tmp/rift-focus-suppress-' .. (os.getenv('USER') or '')
 
 local DIRECTIONS = {
   h = 'left', j = 'down', k = 'up', l = 'right',
@@ -33,6 +34,15 @@ end
 
 local function rift(...)
   run(RIFT, { 'execute', ... })
+end
+
+local function suppressFocusReorder()
+  local file = io.open(SUPPRESS, 'w')
+  if not file then
+    return
+  end
+  file:write(string.format('%.3f', hs.timer.secondsSinceEpoch() + 0.6))
+  file:close()
 end
 
 local function stop()
@@ -107,6 +117,7 @@ local function handle(key, shift)
     if shift then
       rift('layout', 'move-node', direction)
     else
+      suppressFocusReorder()
       rift('window', 'focus', direction)
     end
     stop()
