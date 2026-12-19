@@ -15,11 +15,10 @@
       "position": "left",
       "type": "workspaces",
       "workspace": {
-        "badges": null,
-        "magnification": null,
-        "showEmpty": true,
+        "badges": "dot",
+        "magnification": 1.35,
         "style": {
-          "show": "label",
+          "show": "apps",
           "cornerRadius": 17,
           "height": 34,
           "paddingHorizontal": 14,
@@ -27,7 +26,7 @@
           "spacing": 7,
           "fontSize": 21,
           "fontWeight": "bold",
-          "foreground": "#ffffffb3",
+          "foreground": "#000000e6",
           "shadowColor": "#00000040",
           "shadowRadius": 8,
           "shadowOffsetY": 2,
@@ -45,14 +44,19 @@
           }
         },
         "appStyle": {
-          "width": 21,
-          "height": 21,
-          "foreground": "#000000cc",
+          "appIcons": "color",
+          "width": 22,
+          "height": 22,
+          "foreground": "#000000e6",
           "states": {
             "focused": {
               "foreground": "#000000e6"
             }
           }
+        },
+        "focusedWindowStyle": {
+          "background": "#0000001f",
+          "cornerRadius": 9
         }
       }
     },
