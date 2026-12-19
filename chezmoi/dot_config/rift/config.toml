@@ -92,7 +92,26 @@ comb1 = "Alt + Shift"
 "comb1 + 5" = { move_window_to_workspace = 4 }
 "Alt + Tab" = "switch_to_last_workspace"
 "Alt + Shift + Space" = "toggle_window_floating"
+"Alt + Space" = "toggle_window_floating"
 "Alt + Shift + F" = "toggle_fullscreen_within_gaps"
 "Alt + Shift + Equal" = "resize_window_grow"
 "Alt + Shift + Minus" = "resize_window_shrink"
 "Alt + Enter" = { "exec" = ["/usr/bin/open", "-a", "Rex"] }
+
+# Lift the bottom edge on the 32" ARZOPA so tiles stay in the comfortable eye zone.
+[settings.layout.gaps.per_display."65EB83E5-9315-4E87-8388-FFAA15BF83F7".outer]
+top = 47.0
+bottom = 240.0
+left = 20.0
+right = 20.0
+
+# Cmd+drag: move anywhere inside a window; Cmd+right-drag: resize.
+# Drop on a tile edge to insert, center to swap (drop_action = "swap").
+[settings.drag_drop]
+enabled = true
+modifier = "cmd"
+action1 = "move"
+action2 = "resize"
+drop_action = "swap"
+drop_zone_fraction = 0.25
+preview = true
