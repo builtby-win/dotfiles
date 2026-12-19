@@ -35,6 +35,8 @@ local APPS = {
 
 local tap
 local resizing = false
+local combining = false
+local combine = nil
 local popupTimer
 local popupVisible = false
 
@@ -54,17 +56,23 @@ local function notifyLeader()
   run(STABLEBAR, { '--trigger', 'leader' })
 end
 
-local function writeState(active, mode)
+local function writeState(active, mode, extra)
   local tmp = STATE .. '.tmp'
   local file = io.open(tmp, 'w')
   if not file then
     return
   end
+  local state = { active = active and true or false }
   if active then
-    file:write(string.format('{"active":true,"mode":"%s","since":%.3f}', mode or 'leader', hs.timer.secondsSinceEpoch()))
-  else
-    file:write('{"active":false}')
+    state.mode = mode or 'leader'
+    state.since = hs.timer.secondsSinceEpoch()
   end
+  if extra then
+    for key, value in pairs(extra) do
+      state[key] = value
+    end
+  end
+  file:write(hs.json.encode(state))
   file:close()
   os.rename(tmp, STATE)
 end
@@ -132,12 +140,12 @@ local function rift(...)
   run(RIFT, { 'execute', ... })
 end
 
-local function suppressFocusReorder()
+local function suppressFocusReorder(seconds)
   local file = io.open(SUPPRESS, 'w')
   if not file then
     return
   end
-  file:write(string.format('%.3f', hs.timer.secondsSinceEpoch() + 0.6))
+  file:write(string.format('%.3f', hs.timer.secondsSinceEpoch() + (seconds or 0.6)))
   file:close()
 end
 
@@ -147,6 +155,8 @@ local function stop()
     tap = nil
   end
   resizing = false
+  combining = false
+  combine = nil
   closePopup()
   writeState(false)
   notifyLeader()
@@ -190,7 +200,389 @@ local function newTerminalBelow()
   end
 end
 
+local function queryWindows()
+  local out = hs.execute(quote(RIFT) .. ' query windows', false) or ''
+  local ok, list = pcall(hs.json.decode, out)
+  if not ok or type(list) ~= 'table' then
+    return {}
+  end
+  local windows = {}
+  for _, raw in ipairs(list) do
+    if type(raw) == 'table' and type(raw.id) == 'table' and not raw.externally_managed then
+      local position = raw.layout_position
+      windows[#windows + 1] = {
+        pid = raw.id.pid,
+        idx = raw.id.idx,
+        app = raw.app_name or '',
+        title = raw.title or '',
+        floating = raw.is_floating == true,
+        focused = raw.is_focused == true,
+        column = type(position) == 'table' and position.column or nil,
+        row = type(position) == 'table' and position.row or nil,
+      }
+    end
+  end
+  return windows
+end
+
+local function windowKey(win)
+  return tostring(win.pid) .. ':' .. tostring(win.idx)
+end
+
+local function sameWindow(a, b)
+  return a and b and a.pid == b.pid and a.idx == b.idx
+end
+
+local function findWindow(windows, wanted)
+  if not wanted then
+    return nil
+  end
+  for _, win in ipairs(windows) do
+    if sameWindow(win, wanted) then
+      return win
+    end
+  end
+  return nil
+end
+
+local function columnCounts(windows)
+  local counts = {}
+  for _, win in ipairs(windows) do
+    if not win.floating and win.column ~= nil then
+      counts[win.column] = (counts[win.column] or 0) + 1
+    end
+  end
+  return counts
+end
+
+local function buildCombine(sourceHint, selectedKey)
+  local windows = queryWindows()
+  local source = findWindow(windows, sourceHint)
+  if not source then
+    for _, win in ipairs(windows) do
+      if win.focused then
+        source = win
+        break
+      end
+    end
+  end
+  if not source then
+    for _, win in ipairs(windows) do
+      if not win.floating then
+        source = win
+        break
+      end
+    end
+  end
+  source = source or windows[1]
+  if not source then
+    return nil
+  end
+
+  local counts = columnCounts(windows)
+  local candidates = {}
+  for _, win in ipairs(windows) do
+    if not sameWindow(win, source) then
+      local sameTile = not source.floating and not win.floating
+        and source.column ~= nil and source.column == win.column
+      candidates[#candidates + 1] = {
+        pid = win.pid,
+        idx = win.idx,
+        app = win.app,
+        title = win.title,
+        floating = win.floating,
+        same_tile = sameTile,
+        stacked = (not win.floating and win.column ~= nil and (counts[win.column] or 0) > 1) or false,
+      }
+    end
+  end
+
+  local selected = nil
+  for index, win in ipairs(candidates) do
+    if selectedKey and windowKey(win) == selectedKey then
+      selected = index
+      break
+    end
+  end
+  if not selected then
+    for index, win in ipairs(candidates) do
+      if not win.same_tile and not win.floating then
+        selected = index
+        break
+      end
+    end
+  end
+  if not selected then
+    for index, win in ipairs(candidates) do
+      if not win.same_tile then
+        selected = index
+        break
+      end
+    end
+  end
+  selected = selected or 1
+
+  local sourceFloating = source.floating
+  local sourceStacked = (not source.floating and source.column ~= nil and (counts[source.column] or 0) > 1) or false
+  return {
+    source = {
+      pid = source.pid,
+      idx = source.idx,
+      app = source.app,
+      title = source.title,
+      floating = sourceFloating,
+      stacked = sourceStacked,
+    },
+    windows = candidates,
+    selected = selected,
+  }
+end
+
+local function publishCombine()
+  if not combine then
+    return
+  end
+  writeState(true, 'combine', {
+    source = combine.source,
+    windows = combine.windows,
+    selected = combine.selected,
+  })
+  notifyLeader()
+end
+
+local function focusWindow(win)
+  if not win then
+    return
+  end
+  rift('window', 'focus', '--window-id', hs.json.encode({ pid = win.pid, idx = win.idx }))
+end
+
+local function pause()
+  hs.timer.usleep(30000)
+end
+
+local function toggleFloating(win)
+  focusWindow(win)
+  pause()
+  rift('window', 'toggle-float')
+  pause()
+end
+
+local function refreshCombine()
+  if not combine then
+    return
+  end
+  local sourceHint = combine.source
+  local selectedKey = combine.windows[combine.selected] and windowKey(combine.windows[combine.selected]) or nil
+  combine = buildCombine(sourceHint, selectedKey)
+  if not combine then
+    stop()
+    return
+  end
+  publishCombine()
+end
+
+local function combineNow()
+  if not combine then
+    return false
+  end
+  local source = combine.source
+  local target = combine.windows[combine.selected]
+  if not source or not target then
+    return false
+  end
+
+  suppressFocusReorder(3)
+  if source.floating then
+    toggleFloating(source)
+  end
+  if target.floating then
+    toggleFloating(target)
+  end
+
+  local windows = queryWindows()
+  local src = findWindow(windows, source)
+  local dst = findWindow(windows, target)
+  if not src or not dst or src.floating or dst.floating then
+    return false
+  end
+  if src.column == nil or dst.column == nil then
+    return false
+  end
+  if src.column == dst.column then
+    return true
+  end
+
+  -- A window inside a stack creates a new column when moved sideways, so
+  -- detach it into its own column first; then swapping columns approaches
+  -- the target without shifting it.
+  local counts = columnCounts(windows)
+  if (counts[src.column] or 0) > 1 then
+    focusWindow(src)
+    pause()
+    rift('layout', 'unjoin')
+    pause()
+    windows = queryWindows()
+    src = findWindow(windows, src)
+    dst = findWindow(windows, dst)
+    if not src or not dst or src.column == nil or dst.column == nil then
+      return false
+    end
+    if src.column == dst.column then
+      return true
+    end
+  end
+
+  for _ = 1, 24 do
+    focusWindow(src)
+    pause()
+    if src.column < dst.column then
+      if dst.column - src.column == 1 then
+        rift('layout', 'join-window', 'right')
+        pause()
+        return true
+      end
+      rift('layout', 'move-node', 'right')
+    else
+      if src.column - dst.column == 1 then
+        rift('layout', 'join-window', 'left')
+        pause()
+        return true
+      end
+      rift('layout', 'move-node', 'left')
+    end
+    pause()
+    windows = queryWindows()
+    src = findWindow(windows, src)
+    dst = findWindow(windows, dst)
+    if not src or not dst or src.floating or dst.floating or src.column == nil or dst.column == nil then
+      return false
+    end
+    if src.column == dst.column then
+      return true
+    end
+  end
+  return false
+end
+
+local function startCombine()
+  combining = true
+  resizing = false
+  combine = buildCombine(nil, nil)
+  if not combine then
+    stop()
+    return
+  end
+  publishCombine()
+end
+
+local function moveCombineSelection(delta)
+  if not combine or #combine.windows == 0 then
+    return
+  end
+  local count = #combine.windows
+  combine.selected = ((combine.selected - 1 + delta) % count) + 1
+  publishCombine()
+end
+
+local function selectCombine(index)
+  if not combine or index < 1 or index > #combine.windows then
+    return
+  end
+  combine.selected = index
+  publishCombine()
+end
+
+local function switchCombineSource()
+  if not combine then
+    return
+  end
+  local target = combine.windows[combine.selected]
+  if not target then
+    return
+  end
+  local oldSource = combine.source
+  combine = buildCombine(target, windowKey(oldSource))
+  if not combine then
+    stop()
+    return
+  end
+  publishCombine()
+end
+
+local function unjoinCombineSource()
+  if not combine then
+    return
+  end
+  suppressFocusReorder(1)
+  focusWindow(combine.source)
+  pause()
+  rift('layout', 'unjoin')
+  pause()
+  refreshCombine()
+end
+
+local function finishCombine()
+  if combineNow() then
+    stop()
+    return
+  end
+  stop()
+end
+
+local function handleCombine(key)
+  if key == 'escape' or key == 'q' then
+    stop()
+    return true
+  end
+  if key == 'j' or key == 'down' then
+    moveCombineSelection(1)
+    return true
+  end
+  if key == 'k' or key == 'up' then
+    moveCombineSelection(-1)
+    return true
+  end
+  if key == 'return' or key == 'space' then
+    finishCombine()
+    return true
+  end
+  if key == 'tab' then
+    switchCombineSource()
+    return true
+  end
+  if key == 'u' then
+    unjoinCombineSource()
+    return true
+  end
+  local number = tonumber(key)
+  if number and number >= 1 and number <= 9 then
+    selectCombine(number)
+    return true
+  end
+  return true
+end
+
+function M.combine_pick(pid, idx)
+  if not combining or not combine then
+    return false
+  end
+  for index, win in ipairs(combine.windows) do
+    if win.pid == tonumber(pid) and win.idx == tonumber(idx) then
+      combine.selected = index
+      publishCombine()
+      finishCombine()
+      return true
+    end
+  end
+  return false
+end
+
 local function handle(key, shift)
+  if combining then
+    return handleCombine(key)
+  end
+
   if resizing then
     if key == 'escape' or key == 'return' or key == 'q' then
       stop()
@@ -225,7 +617,10 @@ local function handle(key, shift)
     return true
   end
 
-  if key == 'd' then
+  if key == 'v' and not shift then
+    startCombine()
+    return true
+  elseif key == 'd' then
     if shift then newTerminalBelow() else newTerminal() end
   elseif key == 't' or key == 'return' then
     newTerminal()
@@ -274,6 +669,8 @@ local function enter()
     return
   end
   resizing = false
+  combining = false
+  combine = nil
   writeState(true, 'leader')
   notifyLeader()
   schedulePopup()

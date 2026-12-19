@@ -1,23 +1,146 @@
-#!/bin/sh
-# StableBar script widget for the Hammerspoon jk window leader.
-# Reads the state written by ~/.hammerspoon/modules/window_leader.lua.
-STATE="${XDG_STATE_HOME:-$HOME/.local/state}/window-leader/state.json"
-state=$(cat "$STATE" 2>/dev/null)
+#!/usr/bin/env python3
+"""StableBar script widget for the Hammerspoon jk window leader.
 
-case "$state" in
-  *'"active":true'*) active=1 ;;
-  *) active=0 ;;
-esac
+Reads the state written by ~/.hammerspoon/modules/window_leader.lua.
+"""
 
-if [ "$active" = 1 ]; then
-  case "$state" in
-    *'"mode":"resize"'*)
-      printf '%s\n' '{"text":"","icon":"arrow.up.left.and.arrow.down.right","tooltip":"Leader resize mode — esc to exit","fields":{"mode":"resize","title":"resize"},"style":{"background":"#d977062e","foreground":"#b45309"}}'
-      ;;
-    *)
-      printf '%s\n' '{"text":"","icon":"command","tooltip":"Leader mode — esc to exit","fields":{"mode":"leader","title":"leader"},"style":{"background":"#2e6df62e","foreground":"#1f5bd8"}}'
-      ;;
-  esac
-else
-  printf '%s\n' '{"text":"","icon":"command","tooltip":"jk leader","fields":{"mode":"idle","title":"leader"},"style":{"background":"#00000000","foreground":"#00000066"}}'
-fi
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+STATE = (
+    Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state")
+    / "window-leader"
+    / "state.json"
+)
+HS = "/opt/homebrew/bin/hs"
+
+
+def truncate(value: str, limit: int) -> str:
+    value = " ".join(str(value).split())
+    return value if len(value) <= limit else value[: limit - 1] + "…"
+
+
+def label_for(win: dict) -> str:
+    app = str(win.get("app") or "Window")
+    title = str(win.get("title") or "")
+    if not title or title == app:
+        return app
+    return f"{app} — {title}"
+
+
+def read_state() -> dict:
+    try:
+        data = json.loads(STATE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def combine_output(state: dict) -> dict:
+    source = state.get("source") if isinstance(state.get("source"), dict) else {}
+    raw_windows = state.get("windows")
+    windows = raw_windows if isinstance(raw_windows, list) else []
+    try:
+        selected = int(state.get("selected") or 0)
+    except (TypeError, ValueError):
+        selected = 0
+
+    source_label = truncate(label_for(source), 42)
+    source_detail = "floating" if source.get("floating") else "stacked" if source.get("stacked") else "tiled"
+    rows = []
+    for index, win in enumerate(windows, start=1):
+        if not isinstance(win, dict):
+            continue
+        if win.get("floating"):
+            detail = "floating"
+        elif win.get("same_tile"):
+            detail = "same tile"
+        elif win.get("stacked"):
+            detail = "stacked"
+        else:
+            detail = ""
+        pid = int(win.get("pid") or 0)
+        idx = int(win.get("idx") or 0)
+        command = (
+            f"{HS} -c 'require(\"modules.window_leader\").combine_pick({pid}, {idx})'"
+        )
+        rows.append(
+            {
+                "marker": "▸" if index == selected else " ",
+                "app": truncate(str(win.get("app") or ""), 18),
+                "winTitle": truncate(str(win.get("title") or ""), 42),
+                "state": detail,
+                "style": "rowSelected" if index == selected else "rowNormal",
+                "command": command,
+            }
+        )
+
+    return {
+        "text": "",
+        "icon": "rectangle.stack",
+        "tooltip": "Combine windows — j/k pick, ⏎ combine, ⇥ source, u unjoin, esc",
+        "fields": {
+            "mode": "combine",
+            "title": "combine",
+            "sourceLabel": source_label,
+            "sourceDetail": source_detail,
+            "progress": f"{max(selected, 1)}/{len(rows)}" if rows else "0/0",
+            "targetCount": str(len(rows)),
+        },
+        "lists": {"windows": rows},
+        "styles": {
+            "rowSelected": {
+                "background": "#2e6df633",
+                "cornerRadius": 8,
+                "paddingHorizontal": 8,
+                "paddingVertical": 5,
+            },
+            "rowNormal": {
+                "background": "#00000000",
+                "cornerRadius": 8,
+                "paddingHorizontal": 8,
+                "paddingVertical": 5,
+            },
+        },
+        "style": {"background": "#7c3aed2e", "foreground": "#6d28d9"},
+    }
+
+
+def main() -> None:
+    state = read_state()
+    if state.get("active") is True:
+        mode = state.get("mode")
+        if mode == "combine":
+            output = combine_output(state)
+        elif mode == "resize":
+            output = {
+                "text": "",
+                "icon": "arrow.up.left.and.arrow.down.right",
+                "tooltip": "Leader resize mode — esc to exit",
+                "fields": {"mode": "resize", "title": "resize"},
+                "style": {"background": "#d977062e", "foreground": "#b45309"},
+            }
+        else:
+            output = {
+                "text": "",
+                "icon": "command",
+                "tooltip": "Leader mode — esc to exit",
+                "fields": {"mode": "leader", "title": "leader"},
+                "style": {"background": "#2e6df62e", "foreground": "#1f5bd8"},
+            }
+    else:
+        output = {
+            "text": "",
+            "icon": "command",
+            "tooltip": "jk leader",
+            "fields": {"mode": "idle", "title": "leader"},
+            "style": {"background": "#00000000", "foreground": "#00000066"},
+        }
+    print(json.dumps(output, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

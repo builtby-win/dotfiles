@@ -140,6 +140,162 @@
               "type": "row",
               "showWhen": {
                 "field": "mode",
+                "equals": "combine"
+              },
+              "style": {
+                "width": 632,
+                "spacing": 10
+              },
+              "children": [
+                {
+                  "type": "column",
+                  "style": {
+                    "width": 632,
+                    "spacing": 10
+                  },
+                  "children": [
+                    {
+                      "type": "row",
+                      "style": {
+                        "width": 632,
+                        "spacing": 10
+                      },
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Source",
+                          "alignment": "leading",
+                          "style": {
+                            "width": 70,
+                            "fontSize": 13,
+                            "fontWeight": "medium"
+                          }
+                        },
+                        {
+                          "type": "field",
+                          "field": "sourceLabel",
+                          "alignment": "leading",
+                          "style": {
+                            "width": 432,
+                            "fontSize": 13,
+                            "fontWeight": "semibold"
+                          }
+                        },
+                        {
+                          "type": "field",
+                          "field": "sourceDetail",
+                          "alignment": "leading",
+                          "style": {
+                            "width": 60,
+                            "fontSize": 12,
+                            "fontWeight": "medium",
+                            "foreground": "#a7b1c4"
+                          }
+                        },
+                        {
+                          "type": "field",
+                          "field": "progress",
+                          "alignment": "trailing",
+                          "style": {
+                            "width": 40,
+                            "fontSize": 12,
+                            "fontWeight": "medium",
+                            "foreground": "#a7b1c4"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "j/k pick \u00b7 \u23ce combine \u00b7 \u21e5 source \u00b7 u unjoin",
+                      "alignment": "leading",
+                      "style": {
+                        "width": 632,
+                        "fontSize": 12,
+                        "fontWeight": "medium",
+                        "foreground": "#a7b1c4"
+                      }
+                    },
+                    {
+                      "type": "list",
+                      "source": "windows",
+                      "style": {
+                        "spacing": 2
+                      },
+                      "row": {
+                        "type": "row",
+                        "styleField": "style",
+                        "onClickField": "command",
+                        "style": {
+                          "width": 632,
+                          "spacing": 10
+                        },
+                        "children": [
+                          {
+                            "type": "field",
+                            "field": "marker",
+                            "style": {
+                              "width": 14,
+                              "fontSize": 13,
+                              "fontWeight": "bold",
+                              "foreground": "#8fb8ff"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "field": "app",
+                            "style": {
+                              "width": 130,
+                              "fontSize": 13,
+                              "fontWeight": "semibold"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "field": "winTitle",
+                            "style": {
+                              "width": 328,
+                              "fontSize": 12,
+                              "fontWeight": "medium"
+                            }
+                          },
+                          {
+                            "type": "field",
+                            "field": "state",
+                            "alignment": "trailing",
+                            "style": {
+                              "width": 130,
+                              "fontSize": 11,
+                              "fontWeight": "medium",
+                              "foreground": "#a7b1c4"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "No other windows",
+                      "showWhen": {
+                        "field": "targetCount",
+                        "equals": "0"
+                      },
+                      "alignment": "leading",
+                      "style": {
+                        "width": 632,
+                        "fontSize": 12,
+                        "fontWeight": "medium",
+                        "foreground": "#a7b1c4"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "row",
+              "showWhen": {
+                "field": "mode",
                 "equals": "leader"
               },
               "style": {
@@ -383,6 +539,36 @@
                         {
                           "type": "text",
                           "text": "c",
+                          "alignment": "trailing",
+                          "style": {
+                            "width": 80,
+                            "fontSize": 12,
+                            "fontWeight": "medium",
+                            "foreground": "#a7b1c4"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "row",
+                      "style": {
+                        "width": 302,
+                        "spacing": 10
+                      },
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Combine windows",
+                          "alignment": "leading",
+                          "style": {
+                            "width": 212,
+                            "fontSize": 13,
+                            "fontWeight": "medium"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": "v",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
