@@ -14,7 +14,7 @@ local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
 local SUPPRESS = '/tmp/rift-focus-suppress-' .. (os.getenv('USER') or '')
 local STATE_DIR = (os.getenv('XDG_STATE_HOME') or ((os.getenv('HOME') or '') .. '/.local/state')) .. '/window-leader'
 local STATE = STATE_DIR .. '/state.json'
-local POPUP_DELAY = 0.5
+local POPUP_DELAY = 0.25
 local POPUP_DURATION = 60
 
 local DIRECTIONS = {
@@ -86,7 +86,7 @@ end
 
 local function centerPopup()
   if not popupVisible then
-    return
+    return true
   end
   for _, win in ipairs(hs.window.allWindows()) do
     if win:title() == 'leader popup' then
@@ -100,9 +100,10 @@ local function centerPopup()
         frame.h
       )
       win:setFrame(centered, 0)
-      return
+      return true
     end
   end
+  return false
 end
 
 local function schedulePopup()
@@ -114,8 +115,16 @@ local function schedulePopup()
     end
     popupVisible = true
     run(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
-    hs.timer.doAfter(0.08, centerPopup)
-    hs.timer.doAfter(0.22, centerPopup)
+    if not centerPopup() then
+      local tries = 0
+      local function retry()
+        if popupVisible and not centerPopup() and tries < 8 then
+          tries = tries + 1
+          hs.timer.doAfter(0.015, retry)
+        end
+      end
+      retry()
+    end
   end)
 end
 

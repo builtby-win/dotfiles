@@ -8,7 +8,8 @@
     "belowMenuBar": false,
     "keepWindowsClear": true,
     "appearance": "dark",
-    "motion": "none"
+    "motion": "none",
+    "popupTransition": "zoom"
   },
   "widgets": [
     {
@@ -906,6 +907,10 @@
               ]
             }
           ]
+        },
+        "animation": {
+          "curve": "smooth",
+          "duration": 0.28
         }
       },
       "layout": {
@@ -925,6 +930,10 @@
             }
           }
         ]
+      },
+      "animation": {
+        "curve": "smooth",
+        "duration": 0.18
       }
     },
     {
