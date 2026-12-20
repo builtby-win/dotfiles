@@ -19,6 +19,10 @@ mode = "scrolling"
 window_insertion_point = "end_of_tree"
 exit_fullscreen_on_move_focus = false
 
+[settings.layout.stack]
+stack_offset = 20.0
+default_orientation = "horizontal"
+
 [settings.layout.scrolling]
 animate = false
 column_width_ratio = 0.85
@@ -142,3 +146,6 @@ action2 = "resize"
 drop_action = "swap"
 drop_zone_fraction = 0.25
 preview = true
+
+[settings.ui.stack_line]
+enabled = false
