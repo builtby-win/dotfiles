@@ -80,10 +80,7 @@ comb1 = "Alt + Shift"
 
 [keys]
 "Alt + Z" = "toggle_space_activated"
-"Alt + H" = { move_focus = "left" }
-"Alt + J" = { move_focus = "down" }
-"Alt + K" = { move_focus = "up" }
-"Alt + L" = { move_focus = "right" }
+# Alt+hjkl left to terminal apps (tmux, Herdr, Rex panes); leader handles focus/move.
 "comb1 + H" = { move_node = "left" }
 "comb1 + J" = { move_node = "down" }
 "comb1 + K" = { move_node = "up" }

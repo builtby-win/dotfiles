@@ -135,6 +135,7 @@ def main() -> None:
         output = {
             "text": "",
             "icon": "command",
+            "hidden": True,
             "tooltip": "jk leader",
             "fields": {"mode": "idle", "title": "leader"},
             "style": {"background": "#00000000", "foreground": "#00000066"},

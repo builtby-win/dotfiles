@@ -66,7 +66,8 @@
         "badges": "dot",
         "magnification": 1.35,
         "windows": true
-      }
+      },
+      "display": "unnotched"
     },
     {
       "id": "leader",
@@ -220,7 +221,7 @@
                     },
                     {
                       "type": "text",
-                      "text": "j/k pick \u00b7 \u23ce combine \u00b7 \u21e5 source \u00b7 u unjoin",
+                      "text": "j/k pick · ⏎ combine · ⇥ source · u unjoin",
                       "alignment": "leading",
                       "style": {
                         "width": 632,
@@ -371,7 +372,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "\u21e7 h j k l",
+                          "text": "⇧ h j k l",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -401,7 +402,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "\u21e7 r",
+                          "text": "⇧ r",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -431,7 +432,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "x \u00b7 w",
+                          "text": "x · w",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -650,7 +651,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "t \u00b7 \u21a9",
+                          "text": "t · ↩",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -710,7 +711,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "\u21e7 d",
+                          "text": "⇧ d",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -740,7 +741,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "1\u20139",
+                          "text": "1–9",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -770,7 +771,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "\u21e7 1\u20139",
+                          "text": "⇧ 1–9",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -800,7 +801,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "q \u00b7 [",
+                          "text": "q · [",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -830,7 +831,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "e \u00b7 ]",
+                          "text": "e · ]",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -941,7 +942,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "h \u00b7 \u2190",
+                          "text": "h · ←",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -971,7 +972,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "l \u00b7 \u2192",
+                          "text": "l · →",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -1001,7 +1002,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "k \u00b7 \u2191",
+                          "text": "k · ↑",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -1031,7 +1032,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "j \u00b7 \u2193",
+                          "text": "j · ↓",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -1070,7 +1071,7 @@
                         },
                         {
                           "type": "text",
-                          "text": "esc \u00b7 \u21a9 \u00b7 q",
+                          "text": "esc · ↩ · q",
                           "alignment": "trailing",
                           "style": {
                             "width": 80,
@@ -1124,7 +1125,7 @@
                 },
                 {
                   "type": "text",
-                  "text": "a Antigravity \u00b7 b Helium \u00b7 g Ghostty \u00b7 m Mail \u00b7 o Orca \u00b7 p Photos \u00b7 r Rex",
+                  "text": "a Antigravity · b Helium · g Ghostty · m Mail · o Orca · p Photos · r Rex",
                   "alignment": "trailing",
                   "style": {
                     "width": 472,
@@ -1340,22 +1341,6 @@
         "spacing": 3,
         "inset": 10
       },
-      "workspaceDefaults": {
-        "style": {
-          "height": 28,
-          "paddingHorizontal": 9,
-          "paddingVertical": 3,
-          "spacing": 4,
-          "cornerRadius": 14
-        },
-        "appStyle": {
-          "width": 16,
-          "height": 16
-        },
-        "focusedWindowStyle": {
-          "cornerRadius": 6
-        }
-      },
       "groupDefaults": {
         "cornerRadius": 14,
         "paddingHorizontal": 9,
@@ -1367,7 +1352,6 @@
         "left": [
           "apple",
           "app-menu",
-          "workspaces",
           "leader"
         ],
         "notchLeft": [],
