@@ -1352,12 +1352,11 @@
         "left": [
           "apple",
           "app-menu",
-          "leader"
+          "ai-usage"
         ],
         "notchLeft": [],
         "notchRight": [],
         "right": [
-          "ai-usage",
           "disk",
           "sound",
           "battery",
