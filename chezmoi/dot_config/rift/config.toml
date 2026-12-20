@@ -118,6 +118,20 @@ bottom = 240.0
 left = 20.0
 right = 20.0
 
+# Built-in MacBook display: full-bleed tiles with minimal gaps.
+[settings.layout.gaps.per_display."37D8832A-2D66-02CA-B9F7-8F30A301B230".outer]
+top = 8.0
+bottom = 8.0
+left = 8.0
+right = 8.0
+
+# Built-in MacBook display: each scrolling column takes the full viewport width,
+# so focused tiles fill the screen instead of showing slivers of neighbors.
+[settings.layout.scrolling.per_display."37D8832A-2D66-02CA-B9F7-8F30A301B230"]
+column_width_ratio = 1.0
+min_column_width_ratio = 1.0
+max_column_width_ratio = 1.0
+
 # Cmd+drag: move anywhere inside a window; Cmd+right-drag: resize.
 # Drop on a tile edge to insert, center to swap (drop_action = "swap").
 [settings.drag_drop]
