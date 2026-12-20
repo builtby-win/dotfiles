@@ -17,7 +17,8 @@
         "focused": {
           "foreground": "#000000e6"
         }
-      }
+      },
+      "show": "both"
     },
     "appStyle": {
       "appIcons": "color",
@@ -66,8 +67,7 @@
         "badges": "dot",
         "magnification": 1.35,
         "windows": true
-      },
-      "display": "unnotched"
+      }
     },
     {
       "id": "leader",
@@ -1339,22 +1339,34 @@
       },
       "bar": {
         "spacing": 3,
-        "inset": 10
+        "inset": 10,
+        "fillNotch": true,
+        "notchSpacing": 0
       },
       "groupDefaults": {
-        "cornerRadius": 14,
-        "paddingHorizontal": 9,
-        "paddingVertical": 3,
-        "spacing": 5
+        "background": "#000000",
+        "cornerRadius": 8,
+        "flare": 8,
+        "paddingHorizontal": 12,
+        "paddingVertical": 0,
+        "spacing": 5,
+        "height": 37,
+        "borderColor": "#00000000",
+        "borderWidth": 0,
+        "shadowColor": "#00000000",
+        "shadowRadius": 0,
+        "shadowOffsetY": 0
       },
       "layout": {
         "center": [],
         "left": [
           "apple",
-          "app-menu",
+          "app-menu"
+        ],
+        "notchLeft": [
+          "workspaces",
           "leader"
         ],
-        "notchLeft": [],
         "notchRight": [],
         "right": [
           "ai-usage",
@@ -1365,6 +1377,33 @@
           "menu-bar-items",
           "quick-toggles"
         ]
+      },
+      "workspaceDefaults": {
+        "style": {
+          "show": "label",
+          "height": 37,
+          "paddingHorizontal": 12,
+          "paddingVertical": 0,
+          "spacing": 5,
+          "cornerRadius": 8,
+          "fontSize": 13,
+          "fontWeight": "bold",
+          "foreground": "#ffffff",
+          "states": {
+            "focused": {
+              "background": "#00000000",
+              "foreground": "#ffffff"
+            },
+            "visible": {
+              "background": "#00000000",
+              "foreground": "#ffffff99"
+            },
+            "empty": {
+              "background": "#00000000",
+              "foreground": "#ffffff66"
+            }
+          }
+        }
       }
     },
     "monitor": {
