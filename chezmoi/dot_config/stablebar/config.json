@@ -17,8 +17,7 @@
         "focused": {
           "foreground": "#000000e6"
         }
-      },
-      "show": "both"
+      }
     },
     "appStyle": {
       "appIcons": "color",
@@ -67,7 +66,8 @@
         "badges": "dot",
         "magnification": 1.35,
         "windows": true
-      }
+      },
+      "display": "unnotched"
     },
     {
       "id": "leader",
@@ -1330,9 +1330,6 @@
   "widgetOverrides": {
     "ai-usage": {
       "position": "right"
-    },
-    "clock": {
-      "priority": 10
     }
   },
   "screens": {
@@ -1354,34 +1351,20 @@
         "center": [],
         "left": [
           "apple",
-          "app-menu"
-        ],
-        "notchLeft": [
-          "workspaces",
+          "app-menu",
           "leader"
         ],
-        "notchRight": [
-          "clock"
-        ],
+        "notchLeft": [],
+        "notchRight": [],
         "right": [
           "ai-usage",
           "disk",
           "sound",
           "battery",
+          "clock",
           "menu-bar-items",
           "quick-toggles"
         ]
-      },
-      "workspaceDefaults": {
-        "style": {
-          "show": "label",
-          "height": 28,
-          "paddingHorizontal": 10,
-          "paddingVertical": 3,
-          "spacing": 4,
-          "cornerRadius": 14,
-          "fontSize": 13
-        }
       }
     },
     "monitor": {
