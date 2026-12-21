@@ -5,8 +5,8 @@
   },
   "workspaceDefaults": {
     "style": {
-      "cornerRadius": 17,
-      "height": 34,
+      "cornerRadius": 8,
+      "height": 28,
       "paddingHorizontal": 14,
       "paddingVertical": 4,
       "spacing": 6,
@@ -15,7 +15,11 @@
       "foreground": "#ffffffe6",
       "states": {
         "focused": {
+          "background": "#ffffff1f",
           "foreground": "#ffffffe6"
+        },
+        "visible": {
+          "borderWidth": 0
         }
       }
     },
