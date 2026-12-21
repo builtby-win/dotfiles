@@ -11,6 +11,7 @@ auto_switch_workspace_on_activation = true
 hot_reload = true
 
 run_on_start = [
+  "/Users/winstonzhao/.local/bin/rift-focus-hook --rift-start",
   "/opt/homebrew/bin/rift-cli subscribe cli --event focused_window_changed --command /Users/winstonzhao/.local/bin/rift-focus-hook",
 ]
 
@@ -75,6 +76,7 @@ app_rules = [
   { app_id = "dev.warp.Warp-Stable", floating = true },
   { app_id = "com.github.wez.wezterm", floating = true },
   { app_id = "com.apple.systempreferences", floating = true },
+  { app_id = "org.stablebar.app", floating = true },
   { app_id = "org.pqrs.Karabiner-Elements.Settings", floating = true },
   { app_id = "com.nexon.maplestory.na.v1", floating = true },
 ]
@@ -122,10 +124,11 @@ bottom = 240.0
 left = 20.0
 right = 20.0
 
-# Built-in MacBook display: full-bleed tiles with minimal gaps.
+# Built-in MacBook display: full-bleed tiles with minimal gaps. The larger
+# bottom gap offsets the 38px notch menu bar so tiles center on the physical screen.
 [settings.layout.gaps.per_display."37D8832A-2D66-02CA-B9F7-8F30A301B230".outer]
 top = 8.0
-bottom = 8.0
+bottom = 46.0
 left = 8.0
 right = 8.0
 
