@@ -169,8 +169,9 @@ magicKeywords:
 recap:
   enabled: false
 advisor:
-  # Off by default: enable per session with /advisor on (or launch with --advisor).
-  enabled: false
+  enabled: true
+  reviewMode: agent-end
+  continueSeverity: concern
   syncBacklog: "3"
 goal:
   enabled: true
