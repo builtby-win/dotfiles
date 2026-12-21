@@ -1312,28 +1312,26 @@
       ],
       "shown": [
         {
-          "app": "win.builtby.bellhop",
-          "display": "live"
+          "app": "win.builtby.bellhop"
         },
         {
-          "app": "com.back2vibing.native",
-          "display": "live"
+          "app": "com.back2vibing.native"
         },
         {
-          "app": "com.back2vibing.gpui",
-          "display": "live"
+          "app": "com.back2vibing.gpui"
         },
         {
-          "app": "win.builtby.popfix",
-          "display": "live"
+          "app": "win.builtby.popfix"
         },
         {
-          "app": "io.tailscale.ipn.macsys",
-          "display": "live"
+          "app": "io.tailscale.ipn.macsys"
         },
         "symbol"
       ],
-      "icon": "ellipsis"
+      "icon": "ellipsis",
+      "style": {
+        "appIcons": "color"
+      }
     },
     {
       "id": "quick-toggles",
