@@ -35,6 +35,9 @@ def zoomed_ids(node: dict) -> set[tuple[int, int]]:
 def main() -> None:
     marks = []
     for display in query("displays"):
+        # A display without a current space makes the layout query fail.
+        if not display["is_active_space"]:
+            continue
         uuid = display["uuid"]
         zoomed = zoomed_ids(query("layout", "--display", uuid)["container_tree"])
         for workspace in query("workspaces", "--display", uuid):
