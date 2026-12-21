@@ -63,25 +63,6 @@
   },
   "widgets": [
     {
-      "id": "window-state",
-      "type": "script",
-      "position": "center",
-      "command": "~/.local/bin/stablebar-window-state",
-      "interval": null,
-      "events": [
-        "window_state"
-      ],
-      "layout": {
-        "type": "field",
-        "field": "text",
-        "style": {
-          "fontSize": 12,
-          "fontWeight": "semibold",
-          "foreground": "#ffffffe6"
-        }
-      }
-    },
-    {
       "id": "workspaces",
       "position": "center",
       "type": "workspaces",
@@ -1363,7 +1344,6 @@
   "widgetOrder": [
     "apple",
     "workspaces",
-    "window-state",
     "leader",
     "app-menu",
     "menu-bar-items",
@@ -1417,7 +1397,6 @@
       "layout": {
         "center": [
           "workspaces",
-          "window-state",
           "leader"
         ],
         "left": [
@@ -1443,9 +1422,6 @@
       "members": [
         {
           "id": "workspaces"
-        },
-        {
-          "id": "window-state"
         },
         {
           "id": "leader"
