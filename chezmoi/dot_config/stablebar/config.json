@@ -1285,7 +1285,31 @@
         {
           "app": "com.openai.codex"
         }
-      ]
+      ],
+      "shown": [
+        {
+          "app": "win.builtby.bellhop",
+          "display": "live"
+        },
+        {
+          "app": "com.back2vibing.native",
+          "display": "live"
+        },
+        {
+          "app": "com.back2vibing.gpui",
+          "display": "live"
+        },
+        {
+          "app": "win.builtby.popfix",
+          "display": "live"
+        },
+        {
+          "app": "io.tailscale.ipn.macsys",
+          "display": "live"
+        },
+        "symbol"
+      ],
+      "icon": "ellipsis"
     },
     {
       "id": "quick-toggles",
@@ -1319,12 +1343,12 @@
     "workspaces",
     "leader",
     "app-menu",
+    "menu-bar-items",
     "ai-usage",
     "disk",
     "sound",
     "battery",
     "clock",
-    "menu-bar-items",
     "quick-toggles"
   ],
   "widgetOverrides": {
@@ -1357,11 +1381,11 @@
         "notchLeft": [],
         "notchRight": [],
         "right": [
+          "menu-bar-items",
           "disk",
           "sound",
           "battery",
           "clock",
-          "menu-bar-items",
           "quick-toggles"
         ]
       }
@@ -1379,12 +1403,12 @@
         "notchLeft": [],
         "notchRight": [],
         "right": [
+          "menu-bar-items",
           "ai-usage",
           "disk",
           "sound",
           "battery",
           "clock",
-          "menu-bar-items",
           "quick-toggles"
         ]
       }
