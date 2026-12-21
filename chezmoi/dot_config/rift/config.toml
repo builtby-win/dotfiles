@@ -65,7 +65,8 @@ app_rules = [
   { ax_subrole = "AXSystemDialog", floating = true },
   { ax_subrole = "AXSheet", floating = true },
   { title_substring = "Preferences", floating = true },
-  { size = { w = "<480", h = "<560" }, floating = true },
+  # Anything that opens smaller than this stays at its own size.
+  { size = { w = "<1000", h = "<800" }, floating = true },
   { app_id = "com.bitwarden.desktop", floating = true, size = { w = 420, h = 760 } },
   { app_id = "com.superlogical.rex", floating = true },
   { app_id = "com.mitchellh.ghostty", floating = true },
