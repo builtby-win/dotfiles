@@ -1108,3 +1108,6 @@ rex.bind("leader/s", "client.settings")
 rex.bind("leader/shift+b", "client.sidebar.toggle")
 rex.bind("leader/p", "client.palette.toggle")
 rex.bind("leader/shift+/", "keys_help")
+
+-- Copy mode (tmux/Herdr Leader+v): vi motions, v/V/Ctrl+V select, y/Enter yank.
+rex.bind("leader/v", "pane.copy_mode.enter")
