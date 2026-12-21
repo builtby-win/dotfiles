@@ -29,7 +29,7 @@ modelProviderOrder:
   - google-ai-ultra
   - openai-codex
 modelRoles:
-  default: anthropic/claude-sonnet-5-5:medium
+  default: anthropic/claude-sonnet-5-6:medium
   task: google-ai-ultra/gemini-4-hydrogen:medium
   plan: google-ai-ultra/gemini-4-neon:xhigh
   slow: google-ai-ultra/gemini-4-neon:xhigh
@@ -96,18 +96,18 @@ retry:
       - openai-codex/gpt-6.2-sol:high
     slow:
       - openai-codex/gpt-6.3-astra:high
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - openai-codex/gpt-6.2-sol:xhigh
     plan:
       - openai-codex/gpt-6.3-astra:high
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - openai-codex/gpt-6.2-sol:xhigh
     task:
-      - anthropic/claude-sonnet-5-5:medium
+      - anthropic/claude-sonnet-5-6:medium
       - openai-codex/gpt-6.2-sol:medium
       - openai-codex/gpt-6.3-astra:medium
       - openai-codex/gpt-6-luna:auto
-    anthropic/claude-sonnet-5-5:
+    anthropic/claude-sonnet-5-6:
       - google-ai-ultra/gemini-4-neon:low
       - openai-codex/gpt-6.3-astra:medium
       - openai-codex/gpt-6.2-sol:low
@@ -117,11 +117,11 @@ retry:
       - anthropic/claude-haiku-5-5:auto
     google-ai-ultra/gemini-4-neon:
       - openai-codex/gpt-6.3-astra:high
-      - anthropic/claude-opus-5-5:high
+      - anthropic/claude-opus-5-6:high
       - openai-codex/gpt-6.2-sol:high
     google-ai-ultra/gemini-4-hydrogen:
       - openai-codex/gpt-6.2-sol:medium
-      - anthropic/claude-sonnet-5-5:medium
+      - anthropic/claude-sonnet-5-6:medium
     openai-codex/gpt-6.3-astra:
       - google-ai-ultra/gemini-4-neon:medium
       - openai-codex/gpt-6.2-sol:high
