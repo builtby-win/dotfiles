@@ -13,6 +13,7 @@ hot_reload = true
 run_on_start = [
   "/Users/winstonzhao/.local/bin/rift-focus-hook --rift-start",
   "/opt/homebrew/bin/rift-cli subscribe cli --event focused_window_changed --command /Users/winstonzhao/.local/bin/rift-focus-hook",
+  "/opt/homebrew/bin/rift-cli subscribe cli --event layout_changed --command /bin/sh --args=-c --args='exec /Applications/StableBar.app/Contents/MacOS/StableBar --trigger window_state >/dev/null 2>&1'",
 ]
 
 [settings.layout]

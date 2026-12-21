@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""StableBar script widget naming the windows that cover others.
+
+Lists zoomed and floating windows on each display's active Rift workspace.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+
+RIFT = "/opt/homebrew/bin/rift-cli"
+ZOOM = "⤢"
+FLOAT = "◰"
+
+
+def query(*args: str):
+    out = subprocess.run(
+        [RIFT, "query", *args], capture_output=True, text=True, timeout=2, check=True
+    )
+    return json.loads(out.stdout)
+
+
+def zoomed_ids(node: dict) -> set[tuple[int, int]]:
+    found = set()
+    if node.get("window_id") and (
+        node.get("is_fullscreen") or node.get("is_fullscreen_within_gaps")
+    ):
+        found.add((node["window_id"]["pid"], node["window_id"]["idx"]))
+    for child in node.get("children") or []:
+        found |= zoomed_ids(child)
+    return found
+
+
+def main() -> None:
+    marks = []
+    for display in query("displays"):
+        uuid = display["uuid"]
+        zoomed = zoomed_ids(query("layout", "--display", uuid)["container_tree"])
+        for workspace in query("workspaces", "--display", uuid):
+            if not workspace["is_active"]:
+                continue
+            for window in workspace["windows"]:
+                key = (window["id"]["pid"], window["id"]["idx"])
+                if key in zoomed:
+                    marks.append(f"{ZOOM} {window['app_name']}")
+                elif window["is_floating"]:
+                    marks.append(f"{FLOAT} {window['app_name']}")
+    print(json.dumps({"text": "  ".join(marks)}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
