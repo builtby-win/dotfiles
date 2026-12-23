@@ -30,14 +30,14 @@ modelProviderOrder:
   - openai-codex
 modelRoles:
   default: anthropic/claude-sonnet-5-6:medium
-  task: google-ai-ultra/gemini-4-hydrogen:medium
+  task: google-ai-ultra/gemini-helium:medium
   plan: google-ai-ultra/gemini-4-neon:xhigh
   slow: google-ai-ultra/gemini-4-neon:xhigh
   advisor: openai-codex/gpt-6.3-astra:high
   designer: openai-codex/gpt-6.3-astra:high
-  vision: openai-codex/gpt-6.2-sol:low
+  vision: openai-codex/gpt-6.3-astra:low
   smol: commandcode/deepseek/deepseek-v4.1-flash
-  tiny: commandcode/meta/muse-ember-1.1:free
+  tiny: commandcode/deepseek/deepseek-v4.1-flash
   commit: commandcode/deepseek/deepseek-v4.1-flash
 steeringMode: all
 autolearn:
@@ -92,25 +92,21 @@ retry:
     default:
       - google-ai-ultra/gemini-4-neon:low
       - openai-codex/gpt-6.3-astra:medium
-      - google-ai-ultra/gemini-4-hydrogen:high
-      - openai-codex/gpt-6.2-sol:high
+      - google-ai-ultra/gemini-helium:high
     slow:
       - openai-codex/gpt-6.3-astra:high
       - anthropic/claude-opus-5-6:high
-      - openai-codex/gpt-6.2-sol:xhigh
     plan:
       - openai-codex/gpt-6.3-astra:high
       - anthropic/claude-opus-5-6:high
-      - openai-codex/gpt-6.2-sol:xhigh
     task:
+      - commandcode/deepseek/deepseek-v4.1-flash
       - anthropic/claude-sonnet-5-6:medium
-      - openai-codex/gpt-6.2-sol:medium
-      - openai-codex/gpt-6.3-astra:medium
+      - openai-codex/gpt-6.3-astra:low
       - openai-codex/gpt-6-luna:auto
     anthropic/claude-sonnet-5-6:
       - google-ai-ultra/gemini-4-neon:low
       - openai-codex/gpt-6.3-astra:medium
-      - openai-codex/gpt-6.2-sol:low
     smol:
       - google-ai-ultra/gemini-3.5-flash-lite:medium
       - openai-codex/gpt-6-luna:auto
@@ -118,19 +114,16 @@ retry:
     google-ai-ultra/gemini-4-neon:
       - openai-codex/gpt-6.3-astra:high
       - anthropic/claude-opus-5-6:high
-      - openai-codex/gpt-6.2-sol:high
-    google-ai-ultra/gemini-4-hydrogen:
-      - openai-codex/gpt-6.2-sol:medium
+    google-ai-ultra/gemini-helium:
+      - commandcode/deepseek/deepseek-v4.1-flash
+      - openai-codex/gpt-6.3-astra:low
       - anthropic/claude-sonnet-5-6:medium
     openai-codex/gpt-6.3-astra:
       - google-ai-ultra/gemini-4-neon:medium
-      - openai-codex/gpt-6.2-sol:high
-    openai-codex/gpt-6.2-sol:
-      - google-ai-ultra/gemini-4-hydrogen:low
-      - openai-codex/gpt-6-luna:auto
     openai-codex/gpt-6-luna:
+      - commandcode/deepseek/deepseek-v4.1-flash
       - google-ai-ultra/gemini-3.5-flash-lite:low
-      - openai-codex/gpt-6.2-sol:low
+      - openai-codex/gpt-6.3-astra:low
 tools:
   xdev: false
   intentTracing: false
@@ -190,9 +183,8 @@ task:
   agentModelOverrides:
     reviewer: google-ai-ultra/gemini-4-neon:xhigh
     security-reviewer: google-ai-ultra/gemini-4-neon:xhigh
-    task: google-ai-ultra/gemini-4-hydrogen:medium
-    sonic: openai-codex/gpt-6-luna:off
-    scout: openai-codex/gpt-6.2-sol:low
+    task: google-ai-ultra/gemini-helium:medium
+    scout: openai-codex/gpt-6.3-astra:low
 disabledExtensions: []
 update:
   auto: true
