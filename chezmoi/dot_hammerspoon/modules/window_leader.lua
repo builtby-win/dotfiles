@@ -15,7 +15,7 @@ local HYPER = { 'ctrl', 'alt', 'cmd', 'shift' }
 local SUPPRESS = '/tmp/rift-focus-suppress-' .. (os.getenv('USER') or '')
 local STATE_DIR = (os.getenv('XDG_STATE_HOME') or ((os.getenv('HOME') or '') .. '/.local/state')) .. '/window-leader'
 local STATE = STATE_DIR .. '/state.json'
-local POPUP_DELAY = 0.25
+local POPUP_DELAY = 0.05
 local POPUP_DURATION = 60
 
 local DIRECTIONS = {
@@ -34,6 +34,13 @@ local APPS = {
   r = 'com.superlogical.rex',
 }
 
+-- Apps whose accessibility tree is known to stall; skip tab discovery there.
+local AX_SKIP = {
+  ['com.superlogical.rex'] = true,
+}
+local AX_MAX_VISITED = 300
+local AX_MAX_DEPTH = 12
+
 local tap
 local resizing = false
 local combining = false
@@ -46,20 +53,42 @@ local function quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
 
-local function run(path, args)
+local function commandLine(path, args)
   local parts = { quote(path) }
   for _, arg in ipairs(args) do
     parts[#parts + 1] = quote(arg)
   end
-  hs.execute(table.concat(parts, ' '), false)
+  return table.concat(parts, ' ')
 end
 
-local function runAsync(path, args)
-  hs.task.new(path, function() end, args):start()
+local function run(path, args)
+  hs.execute(commandLine(path, args), false)
+end
+
+local shellTasks = {}
+
+-- Fire and forget. StableBar's CLI dumps its full resolved config (~380 KB) to
+-- stdout on popup exit; an unread hs.task pipe fills and blocks that process
+-- forever, so every leader invocation leaked a frozen StableBar. Drop output.
+local function spawn(path, args, done)
+  local task
+  task = hs.task.new('/bin/sh', function(code)
+    for index, queued in ipairs(shellTasks) do
+      if queued == task then
+        table.remove(shellTasks, index)
+        break
+      end
+    end
+    if done then
+      done(code)
+    end
+  end, { '-c', 'exec ' .. commandLine(path, args) .. ' </dev/null >/dev/null 2>&1' })
+  shellTasks[#shellTasks + 1] = task
+  task:start()
 end
 
 local function notifyLeader()
-  run(STABLEBAR, { '--trigger', 'leader' })
+  spawn(STABLEBAR, { '--trigger', 'leader' })
 end
 
 local function writeState(active, mode, extra)
@@ -135,7 +164,7 @@ local function closePopup()
   stopPopupPoller()
   if popupVisible then
     popupVisible = false
-    run(STABLEBAR, { '--popup', 'leader', '--close' })
+    spawn(STABLEBAR, { '--popup', 'leader', '--close' })
   end
 end
 
@@ -148,10 +177,34 @@ local function schedulePopup()
       return
     end
     popupVisible = true
-    runAsync(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) })
+    local function open(attempt)
+      if not popupVisible then
+        return
+      end
+      spawn(STABLEBAR, { '--popup', 'leader', '--open', '--duration', tostring(POPUP_DURATION) }, function(code)
+        if code == 0 then
+          -- Leader closed while the open was in flight; make sure the late
+          -- popup does not linger on screen.
+          if not popupVisible then
+            spawn(STABLEBAR, { '--popup', 'leader', '--close' })
+          end
+          return
+        end
+        -- The bar widget can lag behind state.json, and StableBar rejects the
+        -- popup with "Widget leader is not on the bar" until it is visible.
+        if popupVisible and attempt < 10 then
+          hs.timer.doAfter(0.05, function()
+            if popupVisible then
+              open(attempt + 1)
+            end
+          end)
+        end
+      end)
+    end
+    open(1)
     local started = hs.timer.secondsSinceEpoch()
     local foundAt = nil
-    popupPoller = hs.timer.doEvery(0.008, function()
+    popupPoller = hs.timer.doEvery(0.016, function()
       if not popupVisible then
         stopPopupPoller()
         return
@@ -197,6 +250,104 @@ local function enterResize()
   resizing = true
   writeState(true, 'resize')
   notifyLeader()
+end
+
+local function collectTabs(container, depth, tabs)
+  if depth > 6 then
+    return
+  end
+  for _, child in ipairs(container:attributeValue('AXChildren') or {}) do
+    if child:attributeValue('AXRole') == 'AXRadioButton' then
+      tabs[#tabs + 1] = child
+    else
+      collectTabs(child, depth + 1, tabs)
+    end
+  end
+end
+
+-- An AXTabGroup is the generic "this window has tabs" signal (native tabs,
+-- Chromium, Electron), so any app exposing one gets tab navigation without a
+-- per-app shortcut table.
+local function findTabs(front)
+  if not front or AX_SKIP[front:bundleID()] then
+    return nil
+  end
+  local ok, tabs = pcall(function()
+    local appEl = hs.axuielement.applicationElement(front)
+    local root = appEl:attributeValue('AXFocusedWindow') or appEl:attributeValue('AXMainWindow')
+    if not root then
+      return nil
+    end
+    local queue = { { el = root, depth = 0 } }
+    local seen = {}
+    local visited = 0
+    local head = 1
+    while head <= #queue and visited < AX_MAX_VISITED do
+      local item = queue[head]
+      head = head + 1
+      local el = item.el
+      if el and not seen[el] then
+        seen[el] = true
+        visited = visited + 1
+        if el:attributeValue('AXRole') == 'AXTabGroup' then
+          local found = {}
+          collectTabs(el, 0, found)
+          if #found >= 2 then
+            return found
+          end
+        end
+        if item.depth < AX_MAX_DEPTH then
+          for _, child in ipairs(el:attributeValue('AXChildren') or {}) do
+            queue[#queue + 1] = { el = child, depth = item.depth + 1 }
+          end
+        end
+      end
+    end
+    return nil
+  end)
+  if ok then
+    return tabs
+  end
+  return nil
+end
+
+local function switchTab(front, back)
+  local tabs = findTabs(front)
+  if not tabs then
+    return false
+  end
+  local selected = nil
+  for index, tab in ipairs(tabs) do
+    local value = tab:attributeValue('AXValue')
+    if tab:attributeValue('AXSelected') == true or value == true or value == 1 then
+      selected = index
+      break
+    end
+  end
+  if not selected then
+    for index, tab in ipairs(tabs) do
+      if tab:attributeValue('AXFocused') == true then
+        selected = index
+        break
+      end
+    end
+  end
+  if not selected then
+    return false
+  end
+  local target = ((selected - 1 + (back and -1 or 1)) % #tabs) + 1
+  local ok, pressed = pcall(function()
+    return tabs[target]:performAction('AXPress')
+  end)
+  return ok and pressed ~= false
+end
+
+local function navigate(back)
+  local front = hs.application.frontmostApplication()
+  stop()
+  if not switchTab(front, back) then
+    rift('workspace', back and 'prev' or 'next')
+  end
 end
 
 local function toggleLayout()
@@ -725,9 +876,11 @@ local function handle(key, shift)
   elseif not shift and APPS[key] then
     hs.application.launchOrFocusByBundleID(APPS[key])
   elseif key == 'q' or key == '[' then
-    rift('workspace', 'prev')
+    navigate(true)
+    return true
   elseif key == 'e' or key == ']' then
-    rift('workspace', 'next')
+    navigate(false)
+    return true
   elseif key == 'tab' then
     rift('workspace', 'last')
   elseif shift and key == 'r' then
@@ -758,7 +911,6 @@ local function enter()
   combining = false
   combine = nil
   writeState(true, 'leader')
-  notifyLeader()
   schedulePopup()
   tap = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, function(event)
     local flags = event:getFlags()
@@ -774,6 +926,7 @@ local function enter()
     return handle(key, flags.shift)
   end)
   tap:start()
+  notifyLeader()
 end
 
 function M.start()

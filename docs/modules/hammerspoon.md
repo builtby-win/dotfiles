@@ -27,7 +27,7 @@ This applies `.hammerspoon` into your home directory from `chezmoi/dot_hammerspo
   - `d` / `Shift+d`: new Rex window / split below in Rex (new window otherwise)
   - `t` or `Return`: new Rex window; `x`/`w`: close window
   - `z`: fullscreen within gaps; `f`: float; `s`: scrolling <-> traditional; `c`: cycle column width
-  - `1`-`9`: Rift workspace; `Shift+1`-`Shift+9`: move window there; `q`/`e`, `[`/`]`: previous/next; `Tab`: last
+  - `1`-`9`: Rift workspace; `Shift+1`-`Shift+9`: move window there; `q`/`e`, `[`/`]`: previous/next tab if the frontmost window exposes tabs (Helium, Chromium/Electron, native tabbed apps), otherwise previous/next Rift workspace; `Tab`: last
   - `Space`: Vicinae; `Shift+r`: sticky resize mode (`h/j/k/l`, `Esc`/`Return`/`q` exits)
 
 `Hyper` is `Ctrl+Alt+Cmd+Shift`. Rift owns workspaces; the old app-hiding workspace module and its menu bar/HUD are not started.
