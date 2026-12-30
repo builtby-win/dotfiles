@@ -18,3 +18,5 @@ Library
 .config/rex
 .config/espanso
 {{ end }}
+**/__pycache__
+**/.DS_Store

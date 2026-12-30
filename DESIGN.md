@@ -2,7 +2,7 @@
 
 This repo is a terminal product. The interface is the install command, shell output, prompts, recovery text, helper commands, and docs.
 
-The target user is a real person setting up a machine. They may be a power user, or they may not know what Node, pnpm, chezmoi, zsh, Kanata, or a shell profile means. The experience should be easy, calm, and delightful without talking down to them.
+The target user is a real person setting up a machine. They may be a power user, or they may not know what Node, pnpm, chezmoi, zsh, Karabiner, or a shell profile means. The experience should be easy, calm, and delightful without talking down to them.
 
 ## Product promise
 
@@ -49,11 +49,10 @@ The user should never need to know how chezmoi works to understand what setup wi
 
 ### 3. Apply only what the user chose
 
-Selection must drive file application. If the user does not select Kanata, setup must not install, sync, or apply Kanata-managed files.
+Selection must drive file application. If the user does not select Karabiner, setup must not install, sync, or apply Karabiner-managed files.
 
 This applies to every optional module:
 
-- Kanata
 - Karabiner
 - Hammerspoon
 - Ghostty
@@ -268,7 +267,7 @@ What changed:
   - Saved your choices to ~/.config/dotfiles/setup-manifest.json
 
 Skipped:
-  - Kanata was not selected, so keyboard remapping files were not touched
+  - Karabiner was not selected, so keyboard remapping files were not touched
 
 Next:
   1. Refresh your shell: exec "$SHELL" -l
@@ -331,7 +330,7 @@ Use direct, respectful language.
 Good:
 
 ```text
-Kanata was skipped, so keyboard remapping files were not touched.
+Karabiner was skipped, so keyboard remapping files were not touched.
 ```
 
 Bad:
@@ -396,7 +395,7 @@ Add or keep tests for:
 5. Setup path labels are action-first.
 6. Setup recap lists files that will change.
 7. Setup recap lists skipped optional configs when relevant.
-8. Kanata is not applied when not selected.
+8. Karabiner is not applied when not selected.
 9. Manifest records selected apps, configs, and features.
 10. `bb help` matches shared vocabulary.
 11. Windows docs use the same journey vocabulary.
@@ -414,7 +413,7 @@ Add or keep tests for:
 
 - [ ] Define the minimal base state bootstrap may apply.
 - [ ] Gate optional chezmoi files by setup selection or manifest.
-- [ ] Ensure Kanata files are skipped unless Kanata is selected.
+- [ ] Ensure Karabiner files are skipped unless Karabiner is selected.
 - [ ] Show selected/skipped/touched paths in recap.
 - [ ] Add tests for skipped optional modules.
 
