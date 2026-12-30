@@ -64,8 +64,62 @@ switch ($Command) {
         Write-Host "  bb update           Pull updates and reapply Windows setup"
         Write-Host "  bb setup            Run the interactive Windows setup"
         Write-Host "  bb setup revert     Restore files from setup backups"
+        Write-Host "  bb doctor           Check dotfiles health, tools, and startup cache"
+        Write-Host "  bb bench            Measure PowerShell startup latency"
         Write-Host "  bb status           Show Windows setup status"
         Write-Host "  bb help             Show this help"
+    }
+    "doctor" {
+        $issues = 0
+        Write-Host "bb doctor"
+        Write-Host "========="
+        if ($dotfilesDir -and (Test-Path $dotfilesDir)) {
+            Write-Host "[ok]   dotfiles dir: $dotfilesDir" -ForegroundColor Green
+        } else {
+            Write-Host "[fail] dotfiles dir not found (re-run bootstrap.ps1)" -ForegroundColor Red
+            $issues++
+        }
+        Write-Host "[ok]   PowerShell: $($PSVersionTable.PSVersion)" -ForegroundColor Green
+        $coreTools = @("git", "pwsh", "starship", "zoxide", "fzf", "rg", "bat", "eza", "fnm", "node", "pnpm", "gsudo", "psmux")
+        $missingTools = @()
+        foreach ($tool in $coreTools) {
+            if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { $missingTools += $tool }
+        }
+        if ($missingTools.Count -eq 0) {
+            Write-Host "[ok]   core tools on PATH: $($coreTools -join ' ')" -ForegroundColor Green
+        } else {
+            Write-Host "[warn] missing tools: $($missingTools -join ' ')" -ForegroundColor Yellow
+            $issues++
+        }
+        $cacheDir = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "dotfiles\cache" } else { Join-Path $HOME ".cache\dotfiles" }
+        if (Test-Path $cacheDir) {
+            Write-Host "[ok]   startup cache: $cacheDir" -ForegroundColor Green
+        } else {
+            Write-Host "[warn] startup cache missing: $cacheDir (open a new shell)" -ForegroundColor Yellow
+        }
+        if ($issues -gt 0) { exit 1 }
+    }
+    "bench" {
+        $shellCmd = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
+        Write-Host "Benchmarking $shellCmd startup (3 runs vs -NoProfile)..."
+        $swBase = [Diagnostics.Stopwatch]::StartNew()
+        & $shellCmd -NoProfile -Command "exit" *> $null
+        $swBase.Stop()
+        $baseMs = $swBase.ElapsedMilliseconds
+        Write-Host "  baseline (-NoProfile): ${baseMs}ms"
+        $samples = @()
+        foreach ($i in 1..3) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $shellCmd -Command "exit" *> $null
+            $sw.Stop()
+            $ms = $sw.ElapsedMilliseconds
+            $samples += $ms
+            Write-Host "  run ${i}: ${ms}ms"
+        }
+        $sorted = $samples | Sort-Object
+        $median = $sorted[1]
+        $overhead = $median - $baseMs
+        Write-Host "  median: ${median}ms (profile overhead: ~${overhead}ms)"
     }
     "update" {
         if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }

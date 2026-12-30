@@ -36,17 +36,24 @@ Set-Alias -Name d -Value z -ErrorAction SilentlyContinue
 Set-Alias -Name - -Value 'Pop-Location' -ErrorAction SilentlyContinue # Close enough to cd -
 function rc { . $PROFILE }
 
-# 3.1 AI CLI shortcuts
-function claude { Invoke-CliCommand claude @('--dangerously-skip-permissions') @args }
+# 3.1 AI CLI shortcuts (yolo mode on by default; opt out with $env:AGENT_YOLO = '0')
+function claude {
+    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--dangerously-skip-permissions') }
+    Invoke-CliCommand claude $flags @args
+}
 function c { claude @args }
 function o { Invoke-CliCommand opencode @() @args }
-function gemini { Invoke-CliCommand gemini @('--yolo') @args }
+function gemini {
+    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--yolo') }
+    Invoke-CliCommand gemini $flags @args
+}
 function g { gemini @args }
 function codex {
+    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--dangerously-bypass-approvals-and-sandbox') }
     $previousBypassAgentWizard = $env:B2V_BYPASS_AGENT_WIZARD
     $env:B2V_BYPASS_AGENT_WIZARD = '1'
     try {
-        Invoke-CliCommand codex @('--dangerously-bypass-approvals-and-sandbox') @args
+        Invoke-CliCommand codex $flags @args
     } finally {
         if ($null -eq $previousBypassAgentWizard) {
             Remove-Item Env:\B2V_BYPASS_AGENT_WIZARD -ErrorAction SilentlyContinue

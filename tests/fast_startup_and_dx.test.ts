@@ -111,3 +111,30 @@ describe("repo hygiene and docs consistency", () => {
     expect(read("DESIGN.md")).not.toMatch(/\bkanata\b/i);
   });
 });
+
+describe("Windows fast startup and bb parity", () => {
+  it("caches starship/zoxide, lazy-loads fnm, and avoids Get-Module -ListAvailable in init.ps1", () => {
+    const initPs1 = read("windows/profile/init.ps1");
+    expect(initPs1).toContain("starship-init.ps1");
+    expect(initPs1).toContain("zoxide-init.ps1");
+    expect(initPs1).toContain("aliases\\default");
+    expect(initPs1).toContain("_BuiltbyInitFnm");
+    expect(initPs1).not.toContain("Get-Module -ListAvailable");
+  });
+
+  it("removes function fuck, forwards @Rest, and adds bb doctor/bench in Windows helpers", () => {
+    const functionsPs1 = read("windows/profile/functions.ps1");
+    const bbPs1 = read("windows/bin/bb.ps1");
+    expect(functionsPs1).not.toContain("function fuck");
+    expect(functionsPs1).toContain("@Rest");
+    expect(functionsPs1).toContain('"doctor"');
+    expect(functionsPs1).toContain('"bench"');
+    expect(bbPs1).toContain('"doctor"');
+    expect(bbPs1).toContain('"bench"');
+  });
+
+  it("supports AGENT_YOLO opt-out in Windows AI CLI shortcuts", () => {
+    const aliasesPs1 = read("windows/profile/aliases.ps1");
+    expect(aliasesPs1).toContain("$env:AGENT_YOLO -eq '0'");
+  });
+});
