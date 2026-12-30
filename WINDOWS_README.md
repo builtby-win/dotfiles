@@ -64,6 +64,8 @@ Core packages are installed from `windows/packages.json` and are limited to the 
 The PowerShell profile includes Unix-style helper commands:
 
 ```powershell
+bb doctor      # check dotfiles health, tools, and startup cache
+bb bench       # measure PowerShell startup latency
 bb status      # show installed tool status
 bb update      # pull dotfiles and reapply Windows setup
 bb setup       # rerun interactive setup

@@ -21,7 +21,29 @@ cob() {
 }
 
 # Create or update a pull request for the current branch
+# Usage: pr [-a|--all]   (pass --all to also stage untracked files)
 pr() {
+  local include_all=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -a|--all)
+        include_all=1
+        ;;
+      -h|--help)
+        echo "Usage: pr [-a|--all]"
+        echo "  Push the current branch and create or print its GitHub PR."
+        echo "  By default only tracked changes are auto-committed."
+        echo "  Pass --all to also stage untracked files."
+        return 0
+        ;;
+      *)
+        echo "pr: unknown option: $1"
+        return 1
+        ;;
+    esac
+    shift
+  done
+
   command -v gh >/dev/null 2>&1 || {
     echo "pr: gh is not installed."
     return 1
@@ -39,13 +61,24 @@ pr() {
     return 1
   fi
 
+  local untracked
+  untracked="$(command git ls-files --others --exclude-standard)"
+  if [[ "$include_all" -eq 0 && -n "$untracked" ]]; then
+    echo "pr: untracked files detected (not auto-committed):"
+    printf '  %s\n' "${(f)untracked}" 2>/dev/null || printf '%s\n' "$untracked" | sed 's/^/  /'
+    echo "Stage them manually or rerun with: pr --all"
+    return 1
+  fi
+
   if [[ -n "$(command git status --porcelain --untracked-files=all)" ]]; then
-    command git add -A || return 1
-    if command git diff --cached --quiet --ignore-submodules --; then
-      echo "pr: nothing to commit."
-      return 1
+    if [[ "$include_all" -eq 1 ]]; then
+      command git add -A || return 1
+    else
+      command git add -u || return 1
     fi
-    command git commit -m "wip: $branch" || return 1
+    if ! command git diff --cached --quiet --ignore-submodules --; then
+      command git commit -m "wip: $branch" || return 1
+    fi
   fi
 
 
@@ -378,6 +411,163 @@ _bb_backups_clean() {
   _bb_prune_backup_groups "$base_dir" 1 "$auto_yes"
 }
 
+_bb_manifest_configs() {
+  local manifest_path="$HOME/.config/dotfiles/setup-manifest.json"
+  [[ -f "$manifest_path" ]] || return 0
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '.configs[]?' "$manifest_path" 2>/dev/null
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d.get("configs") or []))' "$manifest_path" 2>/dev/null
+  fi
+}
+
+_bb_apply_manifest_configs() {
+  local current_os cfg
+  current_os="$(uname -s)"
+  local -a applied=()
+  local -a skipped=()
+  while IFS= read -r cfg; do
+    [[ -z "$cfg" || "$cfg" == "zsh" || "$cfg" == "shell" ]] && continue
+    case "$cfg" in
+      iterm2|hammerspoon|karabiner|cmux|rift|stablebar)
+        if [[ "$current_os" != "Darwin" ]]; then
+          skipped+=("$cfg")
+          continue
+        fi
+        ;;
+      omarchy)
+        if [[ "$current_os" != "Linux" ]]; then
+          skipped+=("$cfg")
+          continue
+        fi
+        ;;
+    esac
+    if bb setup "$cfg"; then
+      applied+=("$cfg")
+    else
+      echo "[warn] Failed to apply manifest config: $cfg"
+    fi
+  done < <(_bb_manifest_configs)
+
+  if [[ ${#applied[@]} -gt 0 ]]; then
+    echo "[ok] Applied manifest configs: ${applied[*]}"
+  fi
+  if [[ ${#skipped[@]} -gt 0 ]]; then
+    echo "[info] Skipped non-${current_os} manifest configs: ${skipped[*]}"
+  fi
+}
+
+_bb_doctor() {
+  local dotfiles_dir="$1"
+  local issues=0
+
+  echo "bb doctor"
+  echo "========="
+
+  if [[ -n "$dotfiles_dir" && -d "$dotfiles_dir" ]]; then
+    echo "[ok]   dotfiles dir: $dotfiles_dir"
+  else
+    echo "[fail] dotfiles dir not found (set DOTFILES_DIR or run bb setup)"
+    issues=$((issues + 1))
+  fi
+
+  local tool
+  local -a missing_tools=()
+  for tool in git chezmoi starship fzf zoxide fnm node pnpm jq; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      missing_tools+=("$tool")
+    fi
+  done
+  if [[ ${#missing_tools[@]} -eq 0 ]]; then
+    echo "[ok]   core tools on PATH: git chezmoi starship fzf zoxide fnm node pnpm jq"
+  else
+    echo "[warn] missing tools: ${missing_tools[*]}"
+    issues=$((issues + 1))
+  fi
+
+  if [[ -n "$dotfiles_dir" && -d "$dotfiles_dir/chezmoi" ]] && command -v chezmoi >/dev/null 2>&1; then
+    local drift_output drift_count
+    drift_output="$(DOTFILES_DIR="$dotfiles_dir" chezmoi --source="$dotfiles_dir/chezmoi" status 2>/dev/null || true)"
+    if [[ -z "$drift_output" ]]; then
+      echo "[ok]   chezmoi drift: clean"
+    else
+      drift_count="$(printf '%s\n' "$drift_output" | wc -l | tr -d ' ')"
+      echo "[warn] chezmoi drift: $drift_count file(s) differ (run: bb apply or bb setup <module>)"
+    fi
+  fi
+
+  local manifest_path="$HOME/.config/dotfiles/setup-manifest.json"
+  if [[ -f "$manifest_path" ]]; then
+    local cfg_count=0
+    while IFS= read -r _; do
+      cfg_count=$((cfg_count + 1))
+    done < <(_bb_manifest_configs)
+    echo "[ok]   setup manifest: $manifest_path ($cfg_count config(s))"
+  else
+    echo "[warn] setup manifest missing (run: bb setup)"
+  fi
+
+  if [[ -n "$dotfiles_dir" && -d "$dotfiles_dir/.git" ]]; then
+    local current_branch
+    current_branch="$(git -C "$dotfiles_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    if [[ "$current_branch" == "gitbutler/workspace" ]]; then
+      echo "[ok]   git branch: gitbutler/workspace (use 'but pull' / 'bb update')"
+    else
+      echo "[ok]   git branch: ${current_branch:-unknown}"
+    fi
+  fi
+
+  local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles"
+  if [[ -d "$cache_dir" ]]; then
+    echo "[ok]   startup cache: $cache_dir"
+  else
+    echo "[warn] startup cache missing: $cache_dir (open a new zsh session)"
+  fi
+
+  if [[ "$issues" -gt 0 ]]; then
+    echo ""
+    echo "Doctor found $issues issue(s) to check."
+    return 1
+  fi
+  echo ""
+  echo "All core checks passed."
+  return 0
+}
+
+_bb_bench() {
+  if ! command -v zsh >/dev/null 2>&1; then
+    echo "bb bench: zsh is not installed."
+    return 1
+  fi
+
+  echo "Benchmarking interactive zsh startup (3 runs)..."
+  local -a samples=()
+  local i ms
+  for i in 1 2 3; do
+    if command -v python3 >/dev/null 2>&1; then
+      ms="$(python3 -c 'import subprocess,time; t=time.perf_counter(); subprocess.run(["zsh","-i","-c","exit"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=False); print(int((time.perf_counter()-t)*1000))')"
+    else
+      ms="$(zsh -i -c 'zmodload zsh/datetime; t0=$EPOCHREALTIME; exit' 2>/dev/null || echo "")"
+    fi
+    if [[ "$ms" =~ ^[0-9]+$ ]]; then
+      samples+=("$ms")
+      echo "  run $i: ${ms}ms"
+    else
+      /usr/bin/time -p zsh -i -c exit 2>&1 | grep '^real'
+    fi
+  done
+
+  if [[ ${#samples[@]} -eq 3 ]]; then
+    local sorted median
+    sorted="$(printf '%s\n' "${samples[@]}" | sort -n)"
+    median="$(printf '%s\n' "$sorted" | sed -n '2p')"
+    echo "  median: ${median}ms"
+    if [[ "$median" -gt 150 ]]; then
+      echo "  tip: run 'bb doctor' or inspect ~/.zshrc machine-local blocks if > 150ms"
+    fi
+  fi
+}
+
 # Update dotfiles
 bbup() {
   local dotfiles_dir
@@ -392,15 +582,29 @@ bbup() {
   # Use a subshell to avoid changing current directory permanently if we return early
   (
     builtin cd "$dotfiles_dir" || exit 1
-    
-    if git pull --rebase --autostash; then
+    local current_branch update_ok=0
+    current_branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+
+    if [[ "$current_branch" == "gitbutler/workspace" ]] && command -v but >/dev/null 2>&1; then
+      echo "Detected GitButler workspace (gitbutler/workspace)."
+      echo "Checking upstream without running raw git pull --rebase:"
+      but pull --check || true
+      echo "Tip: run 'but pull' when you want to rebase applied stacks onto main."
+      update_ok=1
+    elif git pull --rebase --autostash; then
       echo "Dotfiles updated successfully."
+      update_ok=1
+    fi
+
+    if [[ "$update_ok" -eq 1 ]]; then
       echo "Reapplying base chezmoi state..."
       if [[ -x "$dotfiles_dir/scripts/apply-chezmoi.sh" ]]; then
         bash "$dotfiles_dir/scripts/apply-chezmoi.sh"
       else
         echo "Warning: chezmoi apply helper not found, skipping base apply."
       fi
+
+      _bb_apply_manifest_configs
       
       echo -n "Run interactive setup wizard? (y/N) "
       read -r response
@@ -434,6 +638,8 @@ bb() {
       echo ""
       echo "Quick Start:"
       echo "  bb setup                Change your setup selections"
+      echo "  bb doctor               Check dotfiles health, drift, and tools"
+      echo "  bb bench                Measure interactive zsh startup latency"
       echo "  bb tip                  See a daily tip"
       echo ""
       echo "Setup & Management:"
@@ -444,11 +650,14 @@ bb() {
       echo "  bb setup hammerspoon    Apply the Hammerspoon module"
       echo "  bb setup nvim           Apply the Neovim module"
       echo "  bb setup iterm2         Apply iTerm2 defaults"
+      echo "  bb setup workstation    Apply all OS-matching chezmoi configs"
       echo "  Apply one selected module intentionally"
       echo ""
       echo "Updates & Maintenance:"
       echo "  bb update               Pull latest dotfiles and re-run setup"
-      echo "  bb apply                Apply base dotfiles without interactive setup"
+      echo "  bb apply                Apply base dotfiles and manifest configs"
+      echo "  bb apply --base         Apply only the 3 base shell dotfiles"
+      echo "  bb apply --all          Apply all OS-matching chezmoi configs"
       echo "  bb backups-clean        Remove old backup files"
       echo "  bb tmux-clean           Remove old tmux sessions"
       echo ""
@@ -467,19 +676,41 @@ bb() {
       echo "  bb help                 Show this help"
       return 0
       ;;
+    doctor)
+      _bb_doctor "$dotfiles_dir"
+      ;;
+    bench)
+      _bb_bench
+      ;;
     apply)
       if [[ -z "$dotfiles_dir" || ! -d "$dotfiles_dir" ]]; then
         echo "Error: Dotfiles directory not found. Set DOTFILES_DIR or run setup first."
         return 1
       fi
 
+      local apply_mode="${1:-manifest}"
       local apply_script="$dotfiles_dir/scripts/apply-chezmoi.sh"
-      if [[ ! -f "$apply_script" ]]; then
-        echo "chezmoi apply helper not found: $apply_script"
-        return 1
-      fi
-
-      bash "$apply_script"
+      case "$apply_mode" in
+        --all|all)
+          echo "bb apply --all: applying all OS-matching chezmoi configs."
+          DOTFILES_DIR="$dotfiles_dir" chezmoi --source="$dotfiles_dir/chezmoi" apply --force
+          ;;
+        --base|base)
+          if [[ ! -f "$apply_script" ]]; then
+            echo "chezmoi apply helper not found: $apply_script"
+            return 1
+          fi
+          bash "$apply_script"
+          ;;
+        *)
+          if [[ ! -f "$apply_script" ]]; then
+            echo "chezmoi apply helper not found: $apply_script"
+            return 1
+          fi
+          bash "$apply_script" || return $?
+          _bb_apply_manifest_configs
+          ;;
+      esac
       ;;
     setup)
       if [[ -z "$dotfiles_dir" || ! -d "$dotfiles_dir" ]]; then
@@ -544,7 +775,8 @@ bb() {
                 "$HOME/.local/bin/b2v-open" \
                 "$HOME/.local/bin/b2v-switch-or" \
                 "$HOME/.local/bin/sesh" \
-                "$HOME/.local/bin/tmux-smart" || return $?
+                "$HOME/.local/bin/tmux-smart" \
+                "$HOME/.local/bin/orchestrate" || return $?
               ;;
             nvim)
               bash "$apply_script" "$HOME/.config/nvim" || return $?
@@ -576,6 +808,87 @@ bb() {
           if [[ "$module" == "karabiner" && -x "$dotfiles_dir/scripts/sync-karabiner.sh" ]]; then
             "$dotfiles_dir/scripts/sync-karabiner.sh" push
           fi
+          ;;
+        cmux|herdr|rex|rift|stablebar|espanso|keychron|alacritty|kitty|wezterm|workstation)
+          if [[ "$module" == "cmux" || "$module" == "rift" || "$module" == "stablebar" ]]; then
+            if [[ "$(uname)" != "Darwin" ]]; then
+              echo "$module is macOS only."
+              return 1
+            fi
+          fi
+          local apply_script="$dotfiles_dir/scripts/apply-chezmoi.sh"
+          if [[ ! -f "$apply_script" ]]; then
+            echo "chezmoi apply helper not found: $apply_script"
+            return 1
+          fi
+          echo "bb setup ${module}: applying chezmoi-managed dotfiles."
+          case "$module" in
+            cmux)
+              bash "$apply_script" "$HOME/.config/cmux" || return $?
+              ;;
+            herdr)
+              bash "$apply_script" \
+                "$HOME/.config/herdr" \
+                "$HOME/.config/herdr-nvim" \
+                "$HOME/.local/share/herdr-popups" \
+                "$HOME/.local/bin/herdr-b2v-switch" \
+                "$HOME/.local/bin/herdr-balance-panes" \
+                "$HOME/.local/bin/herdr-confirm-close-pane" \
+                "$HOME/.local/bin/herdr-gesture" \
+                "$HOME/.local/bin/herdr-mru-tracker" \
+                "$HOME/.local/bin/herdr-new-workspace" \
+                "$HOME/.local/bin/herdr-pane-layout-status" \
+                "$HOME/.local/bin/herdr-plugin-action" \
+                "$HOME/.local/bin/herdr-popup" \
+                "$HOME/.local/bin/herdr-scroll" \
+                "$HOME/.local/bin/herdr-switch" \
+                "$HOME/.local/bin/herdr-tab-step" \
+                "$HOME/.local/bin/herdr-worktree" \
+                "$HOME/.local/bin/b2v-open" \
+                "$HOME/.local/bin/b2v-running" \
+                "$HOME/.local/bin/b2v-switch-or" \
+                "$HOME/.local/bin/b2v-try-switcher" \
+                "$HOME/.local/bin/worktree-archive-merged" \
+                "$HOME/.local/bin/worktree-focus" || return $?
+              ;;
+            rex)
+              bash "$apply_script" \
+                "$HOME/.config/rex" \
+                "$HOME/.local/bin/rex-confirm-close" \
+                "$HOME/.local/bin/rex-new-worktree" \
+                "$HOME/.local/bin/rex-switch" || return $?
+              ;;
+            rift)
+              bash "$apply_script" \
+                "$HOME/.config/rift" \
+                "$HOME/.local/bin/rift-focus-hook" || return $?
+              ;;
+            stablebar)
+              bash "$apply_script" \
+                "$HOME/.config/stablebar" \
+                "$HOME/.local/bin/stablebar-leader-status" || return $?
+              ;;
+            espanso)
+              bash "$apply_script" "$HOME/.config/espanso" || return $?
+              ;;
+            keychron)
+              bash "$apply_script" \
+                "$HOME/.config/keychron" \
+                "$HOME/.local/bin/keychron-keymap" || return $?
+              ;;
+            alacritty)
+              bash "$apply_script" "$HOME/.config/alacritty" || return $?
+              ;;
+            kitty)
+              bash "$apply_script" "$HOME/.config/kitty" || return $?
+              ;;
+            wezterm)
+              bash "$apply_script" "$HOME/.config/wezterm" || return $?
+              ;;
+            workstation)
+              DOTFILES_DIR="$dotfiles_dir" chezmoi --source="$dotfiles_dir/chezmoi" apply --force || return $?
+              ;;
+          esac
           ;;
         *)
           echo "Unknown module: $module"

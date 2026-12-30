@@ -7,7 +7,7 @@
 local M = {}
 
 local RIFT = '/opt/homebrew/bin/rift-cli'
-local REX = '/Users/winstonzhao/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
+local REX = (os.getenv('HOME') or '') .. '/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex'
 local VICINAE = '/Applications/Vicinae.app/Contents/MacOS/vicinae-cli'
 local STABLEBAR = '/Applications/StableBar.app/Contents/MacOS/StableBar'
 local STABLEBAR_APP = 'org.stablebar.app'

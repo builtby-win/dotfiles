@@ -48,11 +48,15 @@ function zvm_after_init() {
 # Completion system
 # ─────────────────────────────────────────────────────────────
 autoload -Uz compinit
-# Optimize completion init: check if dump file is fresh (< 24h)
+# Optimize completion init: zero-fork freshness check (< 24h)
+zmodload zsh/datetime 2>/dev/null || true
+zmodload -F zsh/stat b:zstat 2>/dev/null || true
 zcompdump_file="${ZDOTDIR:-$HOME}/.zcompdump"
 if [[ -f "$zcompdump_file" ]]; then
   zcompdump_mtime=""
-  if [[ "$(uname -s)" == "Darwin" ]]; then
+  if (( $+builtins[zstat] )); then
+    zcompdump_mtime=$(zstat +mtime "$zcompdump_file" 2>/dev/null)
+  elif [[ "${OSTYPE:-}" == darwin* ]]; then
     zcompdump_mtime=$(stat -f %m "$zcompdump_file" 2>/dev/null)
   else
     zcompdump_mtime=$(stat -c %Y "$zcompdump_file" 2>/dev/null)
@@ -94,19 +98,28 @@ source "${ZINIT_HOME}/zinit.zsh"
 
 # ─────────────────────────────────────────────────────────────
 # Plugins (see header for descriptions and links)
+# Loaded with zinit turbo mode so the prompt appears immediately
 # ─────────────────────────────────────────────────────────────
+if [[ -o interactive ]]; then
+  # zsh-autosuggestions: History-based command suggestions
+  # → to accept full suggestion, Ctrl+→ to accept word
+  zinit ice wait"0a" lucid atload"_zsh_autosuggest_start"
+  zinit light zsh-users/zsh-autosuggestions
 
-# zsh-autosuggestions: History-based command suggestions
-# → to accept full suggestion, Ctrl+→ to accept word
-zinit light zsh-users/zsh-autosuggestions
+  # zsh-syntax-highlighting: Real-time command validation
+  # Green = valid command, Red = invalid/not found
+  zinit ice wait"0b" lucid
+  zinit light zsh-users/zsh-syntax-highlighting
 
-# zsh-syntax-highlighting: Real-time command validation
-# Green = valid command, Red = invalid/not found
-zinit light zsh-users/zsh-syntax-highlighting
-
-# zsh-vi-mode: Vim keybindings in terminal
-# Esc = normal mode, i = insert, v = visual, / = search
-zinit light jeffreytse/zsh-vi-mode
+  # zsh-vi-mode: Vim keybindings in terminal
+  # Esc = normal mode, i = insert, v = visual, / = search
+  zinit ice wait"0c" lucid
+  zinit light jeffreytse/zsh-vi-mode
+else
+  zinit light zsh-users/zsh-autosuggestions
+  zinit light zsh-users/zsh-syntax-highlighting
+  zinit light jeffreytse/zsh-vi-mode
+fi
 
 # ─────────────────────────────────────────────────────────────
 # Git auto-fetch (replaces oh-my-zsh git-auto-fetch plugin)
@@ -135,14 +148,16 @@ function _git_auto_fetch() {
   fi
 }
 
-# Hook into directory change
-autoload -Uz add-zsh-hook
-add-zsh-hook chpwd _git_auto_fetch
+# Hook into directory change (opt-in: export DOTFILES_GIT_AUTO_FETCH=1)
+if [[ "${DOTFILES_GIT_AUTO_FETCH:-0}" == "1" ]]; then
+  autoload -Uz add-zsh-hook
+  add-zsh-hook chpwd _git_auto_fetch
+fi
 
 # ─────────────────────────────────────────────────────────────
 # Starship prompt
 # ─────────────────────────────────────────────────────────────
-if command -v starship &> /dev/null; then
+if [[ "${TERM:-}" != "dumb" ]] && command -v starship &> /dev/null; then
   if [[ -n "$DOTFILES_CACHE_DIR" ]]; then
     STARSHIP_CACHE="$DOTFILES_CACHE_DIR/starship-init.zsh"
   else
@@ -161,13 +176,15 @@ if command -v starship &> /dev/null; then
     fi
   fi
 else
-  # Fallback to simple prompt if starship not installed
+  # Fallback to simple prompt if starship not installed or TERM=dumb
   PROMPT='%F{blue}%~%f %F{green}❯%f '
 fi
 
 # ─────────────────────────────────────────────────────────────
 # Window title (shows current directory)
 # ─────────────────────────────────────────────────────────────
-function precmd() {
+_builtby_window_title() {
   print -Pn "\e]0;%1~\a"
 }
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _builtby_window_title

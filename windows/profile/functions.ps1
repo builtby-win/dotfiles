@@ -43,12 +43,7 @@ function redo {
     }
 }
 
-# 3. Fuck (rm -rf)
-function fuck {
-    Remove-Item -Recurse -Force @args
-}
-
-# 4. Unix-like helpers
+# 3. Unix-like helpers
 function mkcd {
     param([Parameter(Mandatory = $true)][string]$Path)
     New-Item -ItemType Directory -Force -Path $Path | Out-Null
@@ -172,8 +167,98 @@ function bbup {
     . $updateScript
 }
 
+function Invoke-BbDoctor {
+    $dotfilesDir = Get-DotfilesDir
+    $issues = 0
+
+    Write-Host "bb doctor"
+    Write-Host "========="
+
+    if ($dotfilesDir -and (Test-Path $dotfilesDir)) {
+        Write-Host "[ok]   dotfiles dir: $dotfilesDir" -ForegroundColor Green
+    } else {
+        Write-Host "[fail] dotfiles dir not found (re-run bootstrap.ps1)" -ForegroundColor Red
+        $issues++
+    }
+
+    Write-Host "[ok]   PowerShell: $($PSVersionTable.PSVersion)" -ForegroundColor Green
+
+    $coreTools = @("git", "pwsh", "starship", "zoxide", "fzf", "rg", "bat", "eza", "fnm", "node", "pnpm", "gsudo", "psmux")
+    $missingTools = @()
+    foreach ($tool in $coreTools) {
+        if (!(Get-Command $tool -ErrorAction SilentlyContinue)) {
+            $missingTools += $tool
+        }
+    }
+    if ($missingTools.Count -eq 0) {
+        Write-Host "[ok]   core tools on PATH: $($coreTools -join ' ')" -ForegroundColor Green
+    } else {
+        Write-Host "[warn] missing tools: $($missingTools -join ' ')" -ForegroundColor Yellow
+        $issues++
+    }
+
+    $docsDir = [Environment]::GetFolderPath("MyDocuments")
+    $pwshProfile = Join-Path $docsDir "PowerShell\Microsoft.PowerShell_profile.ps1"
+    if (Test-Path $pwshProfile) {
+        Write-Host "[ok]   PowerShell 7 profile: $pwshProfile" -ForegroundColor Green
+    } else {
+        Write-Host "[warn] PowerShell 7 profile missing: $pwshProfile (run: bb update)" -ForegroundColor Yellow
+    }
+
+    $cacheDir = if ($env:LOCALAPPDATA) {
+        Join-Path $env:LOCALAPPDATA "dotfiles\cache"
+    } else {
+        Join-Path $HOME ".cache\dotfiles"
+    }
+    if (Test-Path $cacheDir) {
+        Write-Host "[ok]   startup cache: $cacheDir" -ForegroundColor Green
+    } else {
+        Write-Host "[warn] startup cache missing: $cacheDir (open a new shell)" -ForegroundColor Yellow
+    }
+
+    Write-Host ""
+    if ($issues -gt 0) {
+        Write-Host "Doctor found $issues issue(s) to check." -ForegroundColor Yellow
+        $global:LASTEXITCODE = 1
+        return
+    }
+    Write-Host "All core checks passed." -ForegroundColor Green
+    $global:LASTEXITCODE = 0
+    return
+}
+
+function Invoke-BbBench {
+    $shellCmd = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
+    Write-Host "Benchmarking $shellCmd startup (3 runs vs -NoProfile)..."
+
+    $swBase = [Diagnostics.Stopwatch]::StartNew()
+    & $shellCmd -NoProfile -Command "exit" *> $null
+    $swBase.Stop()
+    $baseMs = $swBase.ElapsedMilliseconds
+    Write-Host "  baseline (-NoProfile): ${baseMs}ms"
+
+    $samples = @()
+    foreach ($i in 1..3) {
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        & $shellCmd -Command "exit" *> $null
+        $sw.Stop()
+        $ms = $sw.ElapsedMilliseconds
+        $samples += $ms
+        Write-Host "  run ${i}: ${ms}ms"
+    }
+
+    $sorted = $samples | Sort-Object
+    $median = $sorted[1]
+    $overhead = $median - $baseMs
+    Write-Host "  median: ${median}ms (profile overhead: ~${overhead}ms)"
+}
+
 function bb {
-    param([string]$Command = "help")
+    param(
+        [string]$Command = "help",
+        [Parameter(ValueFromRemainingArguments = $true)]
+        [string[]]$Rest
+    )
 
     $dotfilesDir = Get-DotfilesDir
 
@@ -186,9 +271,14 @@ function bb {
             Write-Host "Commands:"
             Write-Host "  bb update         Pull updates and reapply Windows setup"
             Write-Host "  bb setup          Run the interactive Windows setup"
+            Write-Host "  bb setup revert   Restore files from setup backups"
+            Write-Host "  bb doctor         Check dotfiles health, tools, and startup cache"
+            Write-Host "  bb bench          Measure PowerShell startup latency"
             Write-Host "  bb status         Show Windows setup status"
             Write-Host "  bb help           Show this help"
         }
+        "doctor" { Invoke-BbDoctor }
+        "bench" { Invoke-BbBench }
         "update" { bbup }
         "setup" {
             if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; return 1 }
@@ -196,7 +286,7 @@ function bb {
             try {
                 $pnpm = Get-PnpmCommand
                 if (!$pnpm) { Write-Host "pnpm not found. Run: bb update" -ForegroundColor Red; return 1 }
-                & $pnpm.Source exec tsx setup-windows.ts
+                & $pnpm.Source exec tsx setup-windows.ts @Rest
             } finally { Pop-Location }
         }
         "status" {

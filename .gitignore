@@ -17,3 +17,4 @@ shell/experimental/
 __pycache__/
 .agentastic/
 tmp-sp.txt
+tools/buts/buts

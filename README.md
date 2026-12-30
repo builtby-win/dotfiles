@@ -20,6 +20,8 @@ macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap.sh | bash
+# Instant onboarding (basic preset straight to review screen):
+curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap.sh | bash -s -- --quick
 ```
 
 This installs dependencies, clones the repo, applies the base chezmoi state, then opens the guided setup checklist.
@@ -82,6 +84,9 @@ The installer records backups and setup info under `~/.config/dotfiles/`.
 
 **Changing things later:**
 - Add a new module: `bb setup nvim` or `bb setup karabiner`
+- Apply all selected manifest configs: `bb apply` (or `bb apply --all` for full OS workstation)
+- Check health & drift: `bb doctor`
+- Benchmark shell startup: `bb bench`
 - Update everything: `bb update`
 - Undo changes: `bb setup revert`
 
@@ -94,6 +99,8 @@ The default install uses the recommended full AI/dev workflow. It starts with iT
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap.sh | bash
+# Instant onboarding (basic preset straight to review screen):
+curl -fsSL https://raw.githubusercontent.com/builtby-win/dotfiles/main/bootstrap.sh | bash -s -- --quick
 ```
 
 This applies chezmoi-managed dotfiles and orchestrates apps, configs, and optional features.
@@ -142,10 +149,14 @@ This is ideal if you want to add pieces over time.
 | iTerm2 | `bb setup iterm2` | recommended first terminal key defaults | `docs/modules/app-backups.md` |
 | Ghostty | `bb setup ghostty` | optional terminal config | `docs/modules/ghostty.md` |
 | cmux | `bb setup cmux` | tmux-style `Ctrl+b` leader chords for workspaces, agents, tabs, and panes | `docs/modules/cmux.md` |
+| Herdr | `bb setup herdr` | Agent-aware terminal multiplexer config + `herdr-*`/`b2v-*`/`worktree-*` helpers | — |
+| Rex | `bb setup rex` | Native Lua config + session/worktree helpers | — |
+| Rift | `bb setup rift` | Scrolling tiling WM config + focus hook | — |
+| Workstation | `bb setup workstation` | Apply all OS-matching chezmoi configs in one step | `docs/modules/chezmoi.md` |
 | App backups | `bb sync macos-apps pull` | Raycast, Rectangle Pro, BetterTouchTool export sync + restore | `docs/modules/app-backups.md` |
 | Clipboard sync | `bb clipcascade` | ClipCascade text/image/file sync across Linux and macOS over Tailscale | `docs/modules/clipcascade.md` |
 | AI configs | `bb setup` | auto-copied from `ai/tool-settings/` | `docs/modules/ai.md` |
-| Back2Vibing | `bb setup back2vibing` | Focus modes, workflow transitions, and context for AI devs | `docs/modules/back2vibing.md` |
+| Back2Vibing | `bb setup` (Productivity) | Focus modes, workflow transitions, and context for AI devs | [back2vibing.builtby.win](https://back2vibing.builtby.win) |
 
 ## Onboarding tips
 
@@ -227,7 +238,7 @@ dotfiles/
 ├── bootstrap-linux.sh    # Linux bootstrap shim (chezmoi apply + interactive setup)
 ├── bootstrap.ps1         # Main installer (Windows)
 ├── DESIGN.md             # UX design principles and product promise
-├── AGENTS.md             # Multi-agent workflow and collaboration rules
+├── AGENTS.md             # Repository-specific agent notes
 ├── WINDOWS_README.md     # Windows-specific setup guide and recovery
 │
 ├── chezmoi/              # Chezmoi-managed source state (dotfiles, configs, scripts)
@@ -306,9 +317,9 @@ These are copy-managed, so edits in the dotfiles will copy on next setup run wit
 
 Before modifying setup flows or UX, read `DESIGN.md`. It documents the product promise, UX principles (make the next step obvious, show consequences before changes), and how to keep recovery paths clear.
 
-### Multi-agent workflows
+### Agent notes
 
-`AGENTS.md` covers the mandatory workflow for multi-agent sessions: quality gates, pushing to remote, cleanup, and handoff. Work is not complete until `git push` succeeds.
+`AGENTS.md` holds short repository-specific notes for coding agents working in this repo.
 
 ### Testing
 
@@ -374,7 +385,7 @@ pnpm run setup
 
 ### Top-level guidance
 - `DESIGN.md` — UX design system and product principles
-- `AGENTS.md` — Agent workflow, landing the plane, multi-session collaboration
+- `AGENTS.md` — Repository-specific agent notes
 - `WINDOWS_README.md` — Windows setup, prompts, recovery paths
 
 ### Module docs
