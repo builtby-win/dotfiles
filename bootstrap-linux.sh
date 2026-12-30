@@ -61,7 +61,12 @@ ensure_shell_runtime_blocks() {
   local fnm_block_bash='if command -v fnm >/dev/null 2>&1; then
   eval "$(fnm env --use-on-cd --shell bash)"
 fi'
-  local fnm_block_zsh='if command -v fnm >/dev/null 2>&1; then
+  local fnm_block_zsh='if [[ -d "${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin" ]]; then
+  case ":$PATH:" in
+    *":${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin:"*) ;;
+    *) export PATH="${FNM_DIR:-$HOME/.local/share/fnm}/aliases/default/bin:$PATH" ;;
+  esac
+elif command -v fnm >/dev/null 2>&1; then
   eval "$(fnm env --use-on-cd --shell zsh)"
 fi'
   local pnpm_block='export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
@@ -222,11 +227,45 @@ NON_INTERACTIVE=0
 SETUP_PATH=""
 SETUP_PATH_FROM_ARGS=0
 
+launch_interactive_setup() {
+  local -a setup_argv=("$DOTFILES_DIR")
+  if [[ -n "$SETUP_PATH" ]]; then
+    setup_argv+=(--setup-path "$SETUP_PATH")
+  fi
+
+  # Pick the single best available launcher so a non-zero exit (e.g., error or
+  # Ctrl+C) reports failure once instead of re-launching the wizard 4 times.
+  if [[ -n "${SHELL:-}" && -x "$SHELL" ]] && "$SHELL" -l -c 'command -v pnpm >/dev/null 2>&1'; then
+    "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1
+    return $?
+  fi
+
+  if command -v pnpm >/dev/null 2>&1; then
+    (cd "$DOTFILES_DIR" && pnpm exec tsx setup.ts "${setup_argv[@]}") < /dev/tty 2>&1
+    return $?
+  fi
+
+  if [[ -x "$DOTFILES_DIR/node_modules/.bin/tsx" ]]; then
+    "$DOTFILES_DIR/node_modules/.bin/tsx" "$DOTFILES_DIR/setup.ts" "${setup_argv[@]}" < /dev/tty 2>&1
+    return $?
+  fi
+
+  if command -v npm >/dev/null 2>&1; then
+    (cd "$DOTFILES_DIR" && npm exec --yes tsx -- setup.ts "${setup_argv[@]}") < /dev/tty 2>&1
+    return $?
+  fi
+
+  return 127
+}
+
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -y|--yes)
         NON_INTERACTIVE=1
+        ;;
+      --quick)
+        export DOTFILES_PRESET="basic"
         ;;
       --focus)
         SETUP_PATH="focus"
@@ -256,6 +295,7 @@ parse_args() {
       -h|--help)
         echo "Usage: bootstrap-linux.sh [options]"
         echo "  -y, --yes   Run non-interactively (auto-approve all prompts)"
+        echo "  --quick     Instant onboarding with the basic preset (single review screen)"
         echo "  --focus     Run focused Back2Vibing setup"
         echo "  --setup-path <path>  Use focus, standard, minimal, customize, or ai_agent"
         echo "  --preset <name|path> Preset JSON from presets/ or a file path (skips selection checklists)"
@@ -511,19 +551,11 @@ if [[ "$NON_INTERACTIVE" -eq 1 ]]; then
 else
   print_step "[4/4] Opening guided setup..."
 
-  # Try login shell first (ideal when $SHELL matches the real login
-  # shell), then fall back to direct pnpm exec, tsx, or npm exec.
-  if "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1; then
-    print_success "Interactive setup complete"
-  elif cd "$DOTFILES_DIR" && pnpm exec tsx setup.ts "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"} < /dev/tty 2>&1; then
-    print_success "Interactive setup complete"
-  elif "$DOTFILES_DIR/node_modules/.bin/tsx" "$DOTFILES_DIR/setup.ts" "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"} < /dev/tty 2>&1; then
-    print_success "Interactive setup complete"
-  elif (cd "$DOTFILES_DIR" && npm exec --yes tsx -- setup.ts "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"}) < /dev/tty 2>&1; then
+  if launch_interactive_setup; then
     print_success "Interactive setup complete"
   else
     print_error "Interactive setup did not launch automatically."
-    print_error "Run: cd $DOTFILES_DIR && pnpm exec tsx setup.ts $DOTFILES_DIR"
+    print_error "Resume: cd $DOTFILES_DIR && pnpm exec tsx setup.ts $DOTFILES_DIR"
     exit 1
   fi
 fi

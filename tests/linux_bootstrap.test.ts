@@ -309,7 +309,8 @@ describe('Linux bootstrap workflow', () => {
 
     expect(macBootstrap).toContain('--setup-path)');
     expect(macBootstrap).toContain('Unknown setup path: $1');
-    expect(macBootstrap).toContain('FORWARDED_ARGS');
+    expect(macBootstrap).toContain('--quick)');
+    expect(macBootstrap).not.toContain('FORWARDED_ARGS');
   });
 
   it('keeps Linux non-interactive mode free of new setup path prompts', () => {

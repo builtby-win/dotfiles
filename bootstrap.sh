@@ -266,12 +266,42 @@ prompt_shell_refresh() {
   esac
 }
 
+launch_interactive_setup() {
+  local -a setup_argv=("$DOTFILES_DIR")
+  if [[ -n "$SETUP_PATH" ]]; then
+    setup_argv+=(--setup-path "$SETUP_PATH")
+  fi
+
+  # Pick the single best available launcher so a non-zero exit (e.g., error or
+  # Ctrl+C) reports failure once instead of re-launching the wizard 4 times.
+  if [[ -n "${SHELL:-}" && -x "$SHELL" ]] && "$SHELL" -l -c 'command -v pnpm >/dev/null 2>&1'; then
+    "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1
+    return $?
+  fi
+
+  if command -v pnpm >/dev/null 2>&1; then
+    (cd "$DOTFILES_DIR" && pnpm exec tsx setup.ts "${setup_argv[@]}") < /dev/tty 2>&1
+    return $?
+  fi
+
+  if [[ -x "$DOTFILES_DIR/node_modules/.bin/tsx" ]]; then
+    "$DOTFILES_DIR/node_modules/.bin/tsx" "$DOTFILES_DIR/setup.ts" "${setup_argv[@]}" < /dev/tty 2>&1
+    return $?
+  fi
+
+  if command -v npm >/dev/null 2>&1; then
+    (cd "$DOTFILES_DIR" && npm exec --yes tsx -- setup.ts "${setup_argv[@]}") < /dev/tty 2>&1
+    return $?
+  fi
+
+  return 127
+}
+
 # Check if running from curl pipe or locally
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" 2>/dev/null)" && pwd 2>/dev/null || echo "")"
 REPO_URL="https://github.com/builtby-win/dotfiles.git"
 SETUP_PATH=""
 NON_INTERACTIVE=0
-FORWARDED_ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -279,9 +309,14 @@ while [[ $# -gt 0 ]]; do
       NON_INTERACTIVE=1
       shift
       ;;
+    --quick)
+      export DOTFILES_PRESET="basic"
+      shift
+      ;;
     -h|--help)
       echo "Usage: bootstrap.sh [options]"
       echo "  -y, --yes            Run non-interactively (skip prompts and interactive setup)"
+      echo "  --quick              Instant onboarding with the basic preset (single review screen)"
       echo "  --focus              Run focused Back2Vibing setup"
       echo "  --setup-path <path>  Use focus, standard, minimal, customize, or ai_agent"
       echo "  --preset <name|path> Preset JSON from presets/ or a file path"
@@ -290,7 +325,6 @@ while [[ $# -gt 0 ]]; do
       ;;
     --focus)
       SETUP_PATH="focus"
-      FORWARDED_ARGS+=("$1")
       shift
       ;;
     --setup-path)
@@ -318,8 +352,9 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     *)
-      FORWARDED_ARGS+=("$1")
-      shift
+      print_error "Unknown option: $1"
+      print_error "Run with --help for available options."
+      exit 1
       ;;
   esac
 done
@@ -378,15 +413,6 @@ if ! command -v git &> /dev/null; then
       print_error "Please install Git/Xcode Tools and run this script again."
       exit 1
     fi
-  elif [ -f /etc/debian_version ]; then
-    print_step "Installing Git via apt..."
-    sudo apt-get update && sudo apt-get install -y git
-  elif [ -f /etc/arch-release ]; then
-    print_step "Installing Git via pacman..."
-    sudo pacman -S --noconfirm git
-  elif [ -f /etc/fedora-release ]; then
-    print_step "Installing Git via dnf..."
-    sudo dnf install -y git
   else
     print_error "Could not install Git automatically. Please install Git and run this script again."
     exit 1
@@ -562,26 +588,13 @@ print_success "Chezmoi dotfiles applied!"
 echo ""
 print_step "[4/4] Opening guided setup..."
 
-# Try several strategies to launch the interactive setup.
-# A login shell is ideal — it sources brew shellenv, fnm, and other
-# env from the chezmoi-managed config we just applied in step 3.
-# But in a curl | bash context $SHELL is /bin/bash, not the user's
-# login shell, so the login shell path may fail.  Fall back to
-# direct pnpm exec, explicit tsx, then npm exec.
-
 if [[ "$NON_INTERACTIVE" -eq 1 ]]; then
   print_warning "Skipping interactive setup in non-interactive mode"
-elif "$SHELL" -l -c "cd '$DOTFILES_DIR' && exec pnpm exec tsx setup.ts '$DOTFILES_DIR'${SETUP_PATH:+ --setup-path '$SETUP_PATH'}" < /dev/tty 2>&1; then
-  print_success "Interactive setup complete!"
-elif cd "$DOTFILES_DIR" && pnpm exec tsx setup.ts "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"} < /dev/tty 2>&1; then
-  print_success "Interactive setup complete!"
-elif "$DOTFILES_DIR/node_modules/.bin/tsx" "$DOTFILES_DIR/setup.ts" "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"} < /dev/tty 2>&1; then
-  print_success "Interactive setup complete!"
-elif (cd "$DOTFILES_DIR" && npm exec --yes tsx -- setup.ts "$DOTFILES_DIR" ${SETUP_PATH:+ --setup-path "$SETUP_PATH"}) < /dev/tty 2>&1; then
+elif launch_interactive_setup; then
   print_success "Interactive setup complete!"
 else
   print_error "Interactive setup did not launch automatically."
-  print_error "Run: cd $DOTFILES_DIR && pnpm exec tsx setup.ts $DOTFILES_DIR"
+  print_error "Resume: cd $DOTFILES_DIR && pnpm exec tsx setup.ts $DOTFILES_DIR"
   exit 1
 fi
 

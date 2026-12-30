@@ -22,7 +22,6 @@ fi
 
 # Quick shortcuts
 alias -- -='cd -'  # Go to previous directory
-alias fuck="rm -rf"
 # Copy current working directory to clipboard (macOS / Wayland / X11 / WSL)
 cwd() {
   local dir
@@ -52,7 +51,11 @@ elif [[ -n "$BASH_VERSION" ]]; then
 fi
 
 # Common shortcuts
-alias redo="sudo !!"
+if [[ -n "${ZSH_VERSION:-}" ]]; then
+  redo() { eval "sudo $(fc -ln -1)"; }
+else
+  alias redo="sudo !!"
+fi
 
 # Zed - default to opening current directory
 zed() { command zed "${@:-.}"; }

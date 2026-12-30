@@ -49,8 +49,8 @@ export const MERGEABLE_CONFIGS: MergeableConfig[] = [
       ? join(HOME, "Library", "Application Support", "com.mitchellh.ghostty", "config")
       : join(HOME, ".config", "ghostty", "config"),
     dotfilesPath: process.platform === "darwin"
-      ? join(DOTFILES_DIR, "chezmoi", "dot_config", "ghostty", "config")
-      : join(DOTFILES_DIR, "chezmoi", "dot_config", "ghostty", "config"),
+      ? join(DOTFILES_DIR, "chezmoi", "Library", "Application Support", "com.mitchellh.ghostty", "builtby-config")
+      : join(DOTFILES_DIR, "chezmoi", "dot_config", "ghostty", "builtby-config"),
     type: "config",
   },
 ];

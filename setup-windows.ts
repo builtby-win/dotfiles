@@ -319,4 +319,7 @@ async function runSetup() {
   log.ok("Optional installs complete.");
 }
 
-runSetup().catch(console.error);
+runSetup().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
