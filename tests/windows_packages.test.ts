@@ -14,6 +14,7 @@ describe('Windows Package Manifest (packages.json)', () => {
     expect([...content.packages].sort()).toEqual([
       'BurntSushi.ripgrep.MSVC',
       'Git.Git',
+      'GitHub.cli',
       'Microsoft.PowerShell',
       'Schniz.fnm',
       'Starship.Starship',
