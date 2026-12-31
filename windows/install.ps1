@@ -170,6 +170,7 @@ Set-Content -Path (Join-Path $dotfilesConfigDir "path") -Value $dotfilesDir -NoN
 Add-UserPath (Join-Path $dotfilesDir "windows/bin")
 Add-UserPath (Join-Path $HOME ".cargo/bin")
 Add-UserPath (Join-Path $HOME ".local/bin")
+Add-UserPath (Join-Path $env:LOCALAPPDATA "Programs/Vicinae/bin")
 $env:DOTFILES_DIR = $dotfilesDir
 
 # 4.0.2 Node session tools
@@ -182,6 +183,14 @@ $starshipSource = Join-Path $dotfilesDir "chezmoi/dot_config/starship.toml"
 $starshipDest = Join-Path $starshipConfigDir "starship.toml"
 Write-Host "Linking starship.toml..." -ForegroundColor Yellow
 Set-DotfileLink $starshipSource $starshipDest
+
+# 4.1.1 macOS keybindings & workspaces (AutoHotkey v2)
+$ahkSource = Join-Path $dotfilesDir "windows/macos-keys.ahk"
+$ahkDest = Join-Path $starshipConfigDir "builtby/macos-keys.ahk"
+if (Test-Path $ahkSource) {
+    Write-Host "Linking macos-keys.ahk..." -ForegroundColor Yellow
+    Set-DotfileLink $ahkSource $ahkDest
+}
 
 # 4.1.2 PowerShell profile
 Write-Host "Linking PowerShell profile..." -ForegroundColor Yellow

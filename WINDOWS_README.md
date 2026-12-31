@@ -1,6 +1,6 @@
 # Windows Setup Guide
 
-This guide covers Windows setup for these dotfiles.
+This guide covers Windows setup for these dotfiles, tuned to feel like macOS and Linux (Omarchy / Hyprland).
 
 ## Quick install
 
@@ -27,78 +27,53 @@ Reapply/update the full Windows environment any time:
 bb update
 ```
 
-Equivalent direct command:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\dotfiles\windows\update.ps1"
-```
-
 ## What gets configured
 
-- Starship prompt (linked to dotfiles config)
-- PowerShell profile and helper functions (linked to dotfiles config)
-- PowerShell profile with zoxide, fnm, and fzf keybindings
-- tmux/psmux config copied to `.config/tmux` with `.tmux.conf` linked
-- Unix-like aliases (`ls`, `cat`, `grep`, `sudo`)
-- AI tool templates for the AI CLIs you select (Claude Code, OpenCode, Codex, Gemini)
+- **macOS + Linux keyboard parity (`windows/macos-keys.ahk`, AutoHotkey v2)**:
+  - `Left Alt` / `Right Alt` (next to Space) = **Cmd**
+  - `Left Win` (outer key) = **Option (Alt)**
+  - `Caps Lock` = **Escape** on tap, **Left Control** on hold
+  - `Menu` key = hold **Hyper**, tap **oneshot Hyper** (1.5s)
+  - `j + k` chord = **Window leader** (native snapping & Hammerspoon-style workspaces), or `Ctrl+B` in `psmux`/`tmux` (double `jk` opens Window leader)
+  - Terminal-safe `Cmd` vs `Ctrl`: `Ctrl+C/V/R/B/N/P` stay pure Unix `Ctrl` in terminals while `Cmd+C/V/T/W/N/K` copy/paste/manage tabs; GUI apps get `Cmd+C/V/X/Z/L/T/W/Q/Tab/Space/Arrows`, `Opt+Arrows/Backspace`, and `Ctrl+N/P/A/E/K`
+- **Window Snapping & Workspaces (built into `windows/macos-keys.ahk`, no tiling WM fights)**:
+  - Native Windows drag/resize stays untouched
+  - `jk` leader: `h/l/k/j` snap halves, `c` 85% centered card, `z` maximize, `d` split terminal side-by-side, `Shift+h/l` move across monitors, `Shift+r` resize, `1..9` / `Shift+1..9` instant workspaces, `q/e` prev/next workspace, `Tab` recent workspace, `t` terminal, `x`/`w` close, `Space` Vicinae
+- **Launcher (`Cmd+Space`)**: Vicinae (same launcher as macOS/Linux)
+- **File preview (`Space` in Explorer)**: QuickLook
+- **Windows OS & Terminal polish (`windows/polish.ps1`)**:
+  - Classic Windows 11 right-click menu, show file extensions & hidden files, disable Bing Start search, dark mode, fast key repeat, Clipboard History, Developer Mode & Long Paths
+  - Windows Terminal defaults to PowerShell 7 with Unix `Ctrl+C`/`Ctrl+V` preserved
+- **Shell & CLI**: Starship prompt, PowerShell profile (`zoxide`, `fnm`, `fzf`), `psmux`, Unix aliases (`ls`, `cat`, `grep`, `sudo`), AI CLI yolo aliases (`agy`, `claude`, `codex`, `gemini`, `omp`, `opencode`)
 
-## Optional installs (prompted)
-
-- Terminals: Warp, Windows Terminal, WezTerm, Alacritty (Ghostty has no Windows build, so it is not offered)
-- Browser: Helium (preselected as the recommended default browser)
-- Editor: Visual Studio Code (not preselected)
-- AI CLIs: Claude Code, Codex, Oh My Pi, Antigravity (`agy`), OpenCode, Gemini CLI
-- Dev shell: PowerShell 7, psmux
-- Other: Python 3
-
-## Recommended Windows parity stack
-
-Use Windows-native tools first:
-
-- Shell: PowerShell 7
-- Terminal: Warp first, Windows Terminal fallback, WezTerm optional
-- Multiplexer: psmux as the tmux equivalent
-
-Core packages are installed from `windows/packages.json` and are limited to the base shell tools: Git, PowerShell 7, Starship, zoxide, fzf, ripgrep, bat, eza, fnm, and gsudo. Terminals, editors, psmux, and AI CLIs install only if you pick them in the interactive setup.
-
-The PowerShell profile includes Unix-style helper commands:
+## Helper commands (`bb`)
 
 ```powershell
-bb doctor      # check dotfiles health, tools, and startup cache
-bb bench       # measure PowerShell startup latency
-bb status      # show installed tool status
-bb update      # pull dotfiles and reapply Windows setup
-bb setup       # rerun interactive setup
-ls, ll, la, lt, cat, grep, sudo, mkcd, extract
+bb doctor             # check dotfiles health, tools, and startup cache
+bb bench              # measure PowerShell startup latency
+bb status             # show installed tools and desktop stack status
+bb update             # pull dotfiles and reapply Windows setup
+bb setup              # rerun interactive setup
+bb desktop start      # start AutoHotkey v2 macOS keys, Vicinae, QuickLook
+bb desktop stop       # stop the desktop stack
+bb desktop restart    # restart the desktop stack
+bb desktop status     # check running status and login autostart task
+bb desktop install    # register login autostart task ("BuiltBy Desktop")
+bb desktop uninstall  # remove login autostart task
+bb polish             # reapply Windows OS and Windows Terminal tweaks
 ```
 
-`bb` is also installed as a PATH-safe PowerShell script at `windows/bin/bb.ps1`, so it still works if the profile has not loaded yet. Open a new terminal after setup so Windows picks up the updated PATH.
-The installer also adds `windows/bin/bb.cmd`, which makes `bb` discoverable from PowerShell and cmd without relying on PowerShell profile loading.
+## Safety & escape hatches
 
-Install psmux manually if needed:
-
-```powershell
-winget install --id marlocarlo.psmux -e
-```
-
-## Updating
-
-```powershell
-bb update
-```
-
-`bb update` runs `git pull --rebase --autostash`, refreshes package/config links through `windows/install.ps1`, and reinstalls Node dependencies when `pnpm` is available.
-
-## Notes
-
-The `bb` helper command is available in zsh on macOS/Linux. On Windows, use the PowerShell commands above.
-
-AutoHotkey is intentionally not part of the default path. Keep it as a fallback for Windows-only automation gaps.
+- **Pause / Resume macOS keys**: `Hyper+P`, `Ctrl+Alt+Shift+P`, or click the AutoHotkey tray icon
+- **Reload macOS keys**: `Hyper+R` or tray menu
+- **Panic exit**: `Left Ctrl + Space + Escape` immediately exits `macos-keys.ahk`
+- **Auto-passthrough**: `Moonlight`, `mstsc` (RDP), and `Parsec` bypass remapping automatically
 
 ## Troubleshooting
 
 Symlink errors:
-Run PowerShell as Administrator or enable Developer Mode.
+Run PowerShell as Administrator or run `bb polish` once elevated (enables Developer Mode).
 
 Execution policy errors:
 Run `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` in PowerShell.
@@ -109,16 +84,4 @@ Run `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` in PowerShell.
 & "$HOME\dotfiles\windows\install.ps1"
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 bb status
-```
-
-If that still fails, run the shim directly:
-
-```powershell
-& "$HOME\dotfiles\windows\bin\bb.ps1" status
-```
-
-One-shot repair command:
-
-```powershell
-Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force; & "$HOME\dotfiles\windows\install.ps1"; $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User"); bb status
 ```

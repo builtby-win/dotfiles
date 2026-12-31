@@ -1,4 +1,4 @@
-# windows/profile/aliases.ps1 - Unix-like aliases for PowerShell
+﻿# windows/profile/aliases.ps1 - Unix-like aliases for PowerShell
 
 # 1. Modern CLI replacements
 if (Get-Command eza -ErrorAction SilentlyContinue) {
@@ -36,24 +36,35 @@ Set-Alias -Name d -Value z -ErrorAction SilentlyContinue
 Set-Alias -Name - -Value 'Pop-Location' -ErrorAction SilentlyContinue # Close enough to cd -
 function rc { . $PROFILE }
 
-# 3.1 AI CLI shortcuts (yolo mode on by default; opt out with $env:AGENT_YOLO = '0')
-function claude {
-    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--dangerously-skip-permissions') }
-    Invoke-CliCommand claude $flags @args
+# 3.1 AI CLI shortcuts — yolo mode (skip permission prompts) is on by default.
+# Opt out per shell/session: $env:AGENT_YOLO = '0'
+function Invoke-YoloCli {
+    param(
+        [Parameter(Mandatory = $true)][string]$Tool,
+        [Parameter(Mandatory = $true)][string]$Flag,
+        [Parameter(ValueFromRemainingArguments = $true)][object[]]$Arguments
+    )
+
+    if ($env:AGENT_YOLO -eq '0') {
+        Invoke-CliCommand $Tool @() @Arguments
+    } else {
+        Invoke-CliCommand $Tool @($Flag) @Arguments
+    }
 }
+
+function claude { Invoke-YoloCli claude '--dangerously-skip-permissions' @args }
 function c { claude @args }
-function o { Invoke-CliCommand opencode @() @args }
-function gemini {
-    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--yolo') }
-    Invoke-CliCommand gemini $flags @args
-}
+function opencode { Invoke-YoloCli opencode '--auto' @args }
+function o { opencode @args }
+function gemini { Invoke-YoloCli gemini '--yolo' @args }
 function g { gemini @args }
+function agy { Invoke-YoloCli agy '--dangerously-skip-permissions' @args }
+function omp { Invoke-YoloCli omp '--auto-approve' @args }
 function codex {
-    $flags = if ($env:AGENT_YOLO -eq '0') { @() } else { @('--dangerously-bypass-approvals-and-sandbox') }
     $previousBypassAgentWizard = $env:B2V_BYPASS_AGENT_WIZARD
     $env:B2V_BYPASS_AGENT_WIZARD = '1'
     try {
-        Invoke-CliCommand codex $flags @args
+        Invoke-YoloCli codex '--dangerously-bypass-approvals-and-sandbox' @args
     } finally {
         if ($null -eq $previousBypassAgentWizard) {
             Remove-Item Env:\B2V_BYPASS_AGENT_WIZARD -ErrorAction SilentlyContinue

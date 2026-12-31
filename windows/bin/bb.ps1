@@ -25,6 +25,13 @@ function Get-DotfilesDir {
     return $null
 }
 
+function Invoke-DesktopAction {
+    param([string]$Action = "status")
+
+    if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }
+    powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dotfilesDir "windows/desktop-autostart.ps1") -Action $Action
+}
+
 function Refresh-PathFromRegistry {
     $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
 }
@@ -67,6 +74,9 @@ switch ($Command) {
         Write-Host "  bb doctor           Check dotfiles health, tools, and startup cache"
         Write-Host "  bb bench            Measure PowerShell startup latency"
         Write-Host "  bb status           Show Windows setup status"
+        Write-Host "  bb desktop <action> Manage macOS keys (AHK v2), Vicinae, QuickLook"
+        Write-Host "                      (start | stop | restart | status | install | uninstall)"
+        Write-Host "  bb polish           Apply Windows OS and terminal polish"
         Write-Host "  bb help             Show this help"
     }
     "doctor" {
@@ -138,11 +148,24 @@ switch ($Command) {
         Initialize-NodeSession
         Write-Host "Dotfiles: $dotfilesDir"
         Write-Host "PowerShell: $($PSVersionTable.PSVersion)"
-        foreach ($cmd in @("git", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux")) {
+        foreach ($cmd in @("git", "gh", "pwsh", "pnpm", "starship", "zoxide", "fzf", "rg", "bat", "eza", "tmux", "psmux", "vicinae")) {
             $found = Get-Command $cmd -ErrorAction SilentlyContinue
             if ($found) { Write-Host "OK: $cmd -> $($found.Source)" -ForegroundColor Green }
             else { Write-Host "MISS: $cmd" -ForegroundColor Yellow }
         }
+        $ahkPath = @("C:\Program Files\AutoHotkey\v2\AutoHotkey64_UIA.exe", "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($ahkPath) { Write-Host "OK: ahk -> $ahkPath" -ForegroundColor Green }
+        else { Write-Host "MISS: ahk" -ForegroundColor Yellow }
+        Write-Host ""
+        Invoke-DesktopAction "status"
+    }
+    "desktop" {
+        $action = if ($Rest -and $Rest.Count -gt 0) { $Rest[0] } else { "status" }
+        Invoke-DesktopAction $action
+    }
+    "polish" {
+        if (!$dotfilesDir) { Write-Host "Dotfiles directory not found." -ForegroundColor Red; exit 1 }
+        powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dotfilesDir "windows/polish.ps1") @Rest
     }
     default {
         Write-Host "Unknown bb command: $Command" -ForegroundColor Red

@@ -1,4 +1,4 @@
-﻿# windows/profile/init.ps1 - Core integrations (cached & lazy for fast startup)
+# windows/profile/init.ps1 - Core integrations (cached & lazy for fast startup)
 
 $dotfilesCacheDir = if ($env:LOCALAPPDATA) {
     Join-Path $env:LOCALAPPDATA "dotfiles\cache"
@@ -11,7 +11,7 @@ if (!(Test-Path $dotfilesCacheDir)) {
 
 # 1. Initialize Starship Prompt (cached by binary mtime)
 $starshipCmd = Get-Command starship -ErrorAction SilentlyContinue
-if ($starshipCmd) {
+if ($env:TERM -ne 'dumb' -and $starshipCmd) {
     $starshipCache = Join-Path $dotfilesCacheDir "starship-init.ps1"
     $starshipMtime = (Get-Item $starshipCmd.Source).LastWriteTimeUtc
     if (!(Test-Path $starshipCache) -or $starshipMtime -gt (Get-Item $starshipCache).LastWriteTimeUtc) {

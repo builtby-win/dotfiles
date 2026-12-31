@@ -186,6 +186,9 @@ async function runSetup() {
   const miscChoices = markInstalled([
     { name: "PowerShell 7 (recommended shell)", value: "powershell", wingetId: "Microsoft.PowerShell", command: "pwsh.exe" },
     { name: "psmux (tmux for Windows)", value: "psmux", wingetId: "marlocarlo.psmux", command: "psmux.exe" },
+    { name: "AutoHotkey v2 (macOS keys, snapping & workspaces)", value: "autohotkey", wingetId: "AutoHotkey.AutoHotkey" },
+    { name: "Vicinae (Spotlight-style launcher)", value: "vicinae", wingetId: "Vicinae.Vicinae", command: "vicinae.exe" },
+    { name: "QuickLook (Spacebar file preview)", value: "quicklook", wingetId: "QL-Win.QuickLook" },
     { name: "Python 3 (required for antigravity)", value: "python", wingetId: "Python.Python.3", command: "python.exe" },
   ]);
 
@@ -266,6 +269,9 @@ async function runSetup() {
     for (const item of selectedMisc) {
       if (item === "powershell") installWingetApp("PowerShell 7", "Microsoft.PowerShell");
       if (item === "psmux") installWingetApp("psmux", "marlocarlo.psmux");
+      if (item === "autohotkey") installWingetApp("AutoHotkey v2", "AutoHotkey.AutoHotkey");
+      if (item === "vicinae") installWingetApp("Vicinae", "Vicinae.Vicinae");
+      if (item === "quicklook") installWingetApp("QuickLook", "QL-Win.QuickLook");
       if (item === "python") {
         installWingetAppWithFallback("Python 3", [
           "Python.Python.3",

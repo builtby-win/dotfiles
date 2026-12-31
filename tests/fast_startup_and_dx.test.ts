@@ -113,28 +113,37 @@ describe("repo hygiene and docs consistency", () => {
 });
 
 describe("Windows fast startup and bb parity", () => {
-  it("caches starship/zoxide, lazy-loads fnm, and avoids Get-Module -ListAvailable in init.ps1", () => {
+  it("caches starship/zoxide, guards TERM=dumb, lazy-loads fnm, and avoids Get-Module -ListAvailable in init.ps1", () => {
     const initPs1 = read("windows/profile/init.ps1");
     expect(initPs1).toContain("starship-init.ps1");
     expect(initPs1).toContain("zoxide-init.ps1");
     expect(initPs1).toContain("aliases\\default");
     expect(initPs1).toContain("_BuiltbyInitFnm");
+    expect(initPs1).toContain("$env:TERM -ne 'dumb'");
     expect(initPs1).not.toContain("Get-Module -ListAvailable");
   });
 
-  it("removes function fuck, forwards @Rest, and adds bb doctor/bench in Windows helpers", () => {
+  it("removes function fuck, delegates bb to windows/bin/bb.ps1 with @Rest, and ships desktop stack helpers", () => {
     const functionsPs1 = read("windows/profile/functions.ps1");
     const bbPs1 = read("windows/bin/bb.ps1");
     expect(functionsPs1).not.toContain("function fuck");
+    expect(functionsPs1).toContain('windows/bin/bb.ps1');
     expect(functionsPs1).toContain("@Rest");
-    expect(functionsPs1).toContain('"doctor"');
-    expect(functionsPs1).toContain('"bench"');
     expect(bbPs1).toContain('"doctor"');
     expect(bbPs1).toContain('"bench"');
+    expect(bbPs1).toContain('"desktop"');
+    expect(bbPs1).toContain('"polish"');
+    expect(fs.existsSync(path.join(REPO_ROOT, "windows/desktop-autostart.ps1"))).toBe(true);
+    expect(fs.existsSync(path.join(REPO_ROOT, "windows/polish.ps1"))).toBe(true);
+    expect(fs.existsSync(path.join(REPO_ROOT, "windows/macos-keys.ahk"))).toBe(true);
   });
 
-  it("supports AGENT_YOLO opt-out in Windows AI CLI shortcuts", () => {
+  it("defines Invoke-YoloCli with AGENT_YOLO opt-out in Windows AI CLI shortcuts", () => {
     const aliasesPs1 = read("windows/profile/aliases.ps1");
+    expect(aliasesPs1).toContain("function Invoke-YoloCli");
     expect(aliasesPs1).toContain("$env:AGENT_YOLO -eq '0'");
+    for (const cli of ["claude", "opencode", "gemini", "agy", "omp", "codex"]) {
+      expect(aliasesPs1).toContain(`function ${cli}`);
+    }
   });
 });
